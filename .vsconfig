@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "components": [
+    "Microsoft.VisualStudio.Workload.NetWeb",
+    "Microsoft.VisualStudio.Workload.Data",
+    "Microsoft.NetCore.Component.SDK",
+    "Microsoft.NetCore.Component.Web",
+    "Microsoft.VisualStudio.Component.SQL.SSDT",
+    "Microsoft.VisualStudio.Component.SQL.LocalDB.Runtime"
+  ]
+}

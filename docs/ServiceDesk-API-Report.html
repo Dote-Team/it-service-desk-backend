@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تقرير حالة ServiceDesk API</title>
+<style>
+  @page { size: A4; margin: 14mm 13mm 16mm 13mm; }
+  :root {
+    --navy: #0f2a4a; --blue: #1d5fa8; --teal: #0e8a7d; --amber: #c27c0e; --red: #b8322a;
+    --violet: #5b3fa6; --ink: #1c2430; --muted: #5d6878; --line: #dbe2ea; --soft: #f3f6fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.65; background: #fff; }
+  .ltr { direction: ltr; unicode-bidi: embed; font-family: Consolas, "Segoe UI", monospace; font-size: 9pt; }
+  code { direction: ltr; unicode-bidi: embed; font-family: Consolas, monospace; font-size: 8.8pt; background: #eef2f7; padding: 0 4px; border-radius: 3px; color: #17375e; }
+
+  /* Cover */
+  .cover { background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%); color: #fff; border-radius: 14px; padding: 30px 30px 26px; margin-bottom: 18px; }
+  .cover .tag { display: inline-block; background: rgba(255,255,255,.16); border-radius: 20px; padding: 2px 12px; font-size: 9pt; }
+  .cover h1 { margin: 12px 0 4px; font-size: 25pt; line-height: 1.25; }
+  .cover p { margin: 0; color: #d6e4f5; font-size: 11pt; }
+  .cover .meta { margin-top: 16px; font-size: 9pt; color: #bcd2ec; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 18px; }
+  .kpi { border-radius: 10px; padding: 12px 12px 10px; color: #fff; }
+  .kpi b { display: block; font-size: 20pt; line-height: 1.1; }
+  .kpi span { font-size: 9pt; opacity: .92; }
+  .k1 { background: var(--blue); } .k2 { background: var(--teal); } .k3 { background: var(--violet); } .k4 { background: var(--amber); }
+
+  h2 { font-size: 15pt; color: var(--navy); margin: 22px 0 10px; padding: 6px 12px; border-right: 6px solid var(--blue); background: var(--soft); border-radius: 6px; break-after: avoid; }
+  h3 { font-size: 11.5pt; color: var(--blue); margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 4px 0 8px; }
+  section { break-inside: auto; }
+  .page-break { break-before: page; }
+
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.6pt; break-inside: auto; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th { background: var(--navy); color: #fff; font-weight: 600; text-align: right; padding: 6px 8px; }
+  td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:nth-child(even) td { background: #f8fafc; }
+
+  .badge { display: inline-block; border-radius: 10px; padding: 0 9px; font-size: 8.6pt; font-weight: 600; white-space: nowrap; }
+  .ok { background: #dff3ee; color: #0b6b60; } .warn { background: #fbefd9; color: #8a5806; } .bad { background: #f8dfdd; color: #9a2820; } .info { background: #e2ecf8; color: #17497f; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; break-inside: avoid; background: #fff; }
+  .card h4 { margin: 0 0 4px; font-size: 11pt; }
+  .card ul { margin: 2px 0 0; padding-right: 18px; }
+  .card li { margin: 1px 0; }
+  .c-blue { border-top: 4px solid var(--blue); } .c-teal { border-top: 4px solid var(--teal); } .c-violet { border-top: 4px solid var(--violet); }
+  .c-amber { border-top: 4px solid var(--amber); } .c-red { border-top: 4px solid var(--red); } .c-navy { border-top: 4px solid var(--navy); }
+
+  /* Architecture layers */
+  .layers { break-inside: avoid; display: grid; gap: 6px; margin: 8px 0 12px; }
+  .layer { border-radius: 8px; padding: 8px 14px; color: #fff; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .layer b { font-size: 10.5pt; } .layer span { font-size: 9pt; opacity: .95; }
+  .l1 { background: #17497f; } .l2 { background: #1d5fa8; } .l3 { background: #2f78c4; } .l4 { background: #4b92d6; }
+
+  /* Flow */
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 6px; justify-content: flex-start; }
+  .st { border-radius: 8px; padding: 6px 10px; font-weight: 600; font-size: 9.5pt; text-align: center; border: 2px solid; background: #fff; }
+  .st small { display: block; font-weight: 400; font-size: 8pt; color: var(--muted); }
+  .arrow { color: var(--muted); font-size: 14pt; }
+  .s-new { border-color: var(--blue); color: var(--blue); }
+  .s-work { border-color: var(--teal); color: var(--teal); }
+  .s-wait { border-color: var(--amber); color: var(--amber); }
+  .s-done { border-color: #2e7d32; color: #2e7d32; background: #e8f5e9; }
+  .s-cancel { border-color: var(--red); color: var(--red); }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 6px 0 10px; }
+  .steps li { counter-increment: s; position: relative; padding: 6px 44px 6px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 8px; break-inside: avoid; }
+  .steps li::before { content: counter(s); position: absolute; right: 8px; top: 6px; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; text-align: center; font-weight: 700; line-height: 26px; font-size: 10pt; }
+  .steps li b { color: var(--navy); }
+
+  .note { border-right: 4px solid var(--amber); background: #fdf6e8; padding: 8px 12px; border-radius: 6px; margin: 8px 0; font-size: 9.6pt; }
+  .footer { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8.5pt; text-align: center; }
+
+  table.ep { font-size: 8.9pt; }
+  table.ep td { padding: 4px 7px; }
+  .c-m { width: 9%; } .c-p { width: 30%; } .c-r { width: 11%; }
+  td.path { direction: ltr; text-align: left; font-family: Consolas, monospace; font-size: 8.4pt; color: #17375e; word-break: break-all; }
+  .m { display: inline-block; min-width: 42px; text-align: center; border-radius: 4px; padding: 0 5px; font-family: Consolas, monospace; font-size: 8pt; font-weight: 700; color: #fff; }
+  .m.get { background: #2e8b57; } .m.post { background: #1d5fa8; } .m.put { background: #c27c0e; }
+  .p { display: inline-block; border-radius: 9px; padding: 0 7px; font-size: 7.9pt; font-weight: 600; white-space: nowrap; }
+  .p-pub { background: #e7f6ea; color: #23703a; } .p-any { background: #e9eef5; color: #3c4a5c; } .p-staff { background: #e2ecf8; color: #17497f; }
+  .p-agent { background: #dff3ee; color: #0b6b60; } .p-sup { background: #ece6f8; color: #4a3290; } .p-view { background: #f1e8f8; color: #6a2f8e; }
+  .p-mgmt { background: #fbefd9; color: #8a5806; } .p-admin { background: #f8dfdd; color: #9a2820; }
+  .hint { font-size: 9pt; color: var(--muted); margin-top: -4px; }
+  .toc { border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; margin: 0 0 6px; columns: 2; column-gap: 28px; font-size: 10pt; }
+  .toc div { break-inside: avoid; padding: 2px 0; border-bottom: 1px dotted var(--line); }
+  .toc b { color: var(--blue); display: inline-block; width: 22px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <span class="tag">تقرير تقني</span>
+  <h1>تقرير حالة ServiceDesk API</h1>
+  <p>الحالة الحالية، الوحدات والمميزات، وطريقة سير العمل في نظام مركز خدمات التقنية</p>
+  <div class="meta">تاريخ التقرير: 20 أكتوبر 2026 · الفرع: master · ASP.NET Core 10 · SQL Server</div>
+</div>
+
+<div class="kpis">
+  <div class="kpi k1"><b>23</b><span>Controller</span></div>
+  <div class="kpi k2"><b>116</b><span>Endpoint</span></div>
+  <div class="kpi k3"><b>10</b><span>أدوار مستخدمين</span></div>
+  <div class="kpi k4"><b>95 / 95</b><span>اختبار وحدة ناجح</span></div>
+</div>
+
+<div class="toc">
+  <div><b>1</b>الخلاصة</div><div><b>2</b>البنية التقنية</div><div><b>3</b>الأدوار والصلاحيات</div>
+  <div><b>4</b>الوحدات والمميزات</div><div><b>5</b>طريقة سير العمل</div><div><b>6</b>مرجع الـ API الكامل (116 endpoint)</div>
+  <div><b>7</b>المعايير المشتركة: الأخطاء، الحدود، المرفقات، SignalR</div><div><b>8</b>نموذج البيانات</div><div><b>9</b>الإعدادات</div>
+  <div><b>10</b>الأمان والجودة</div><div><b>11</b>النشر والتشغيل</div><div><b>12</b>الفجوات والتوصيات</div>
+</div>
+
+<section>
+<h2>1. الخلاصة</h2>
+<p>الـ API مكتمل وظيفياً حسب نطاق المشروع. يغطي دورة البلاغ كاملة، والتصعيد، والزيارات الميدانية، والورديات وتسليمها، وقاعدة المعرفة، والتقارير ولوحة المتابعة، والذكاء المحلي. الحل يُبنى بدون أخطاء، واختبارات الوحدة كلها ناجحة. النقص الأساسي هو الواجهة الأمامية، فهي غير موجودة بالمستودع.</p>
+<table>
+  <thead><tr><th style="width:28%">البند</th><th style="width:16%">الحالة</th><th>التفاصيل</th></tr></thead>
+  <tbody>
+    <tr><td>البناء (Release)</td><td><span class="badge ok">ناجح</span></td><td>0 أخطاء، 0 تحذيرات</td></tr>
+    <tr><td>البناء (Debug)</td><td><span class="badge warn">مقفول</span></td><td>يفشل فقط لأن نسخة من الـ API شغالة وقافلة ملف <code>ServiceDesk.Api.exe</code></td></tr>
+    <tr><td>اختبارات الوحدة</td><td><span class="badge ok">95 / 95</span></td><td>نجحت كلها عند تشغيل ملف الاختبار مباشرة</td></tr>
+    <tr><td>أمر <code>dotnet test</code></td><td><span class="badge warn">يحتاج إصلاح</span></td><td>يعطي "Zero tests ran"، والمشكلة بإعداد مشغّل الاختبارات وليست بالاختبارات نفسها</td></tr>
+    <tr><td>اختبارات التكامل</td><td><span class="badge info">لم تُشغَّل</span></td><td>13 ملف، تحتاج قاعدة <code>ServiceDesk_Tests</code> ومتغيرات البيئة الخاصة بها</td></tr>
+    <tr><td>الواجهة الأمامية</td><td><span class="badge bad">غير موجودة</span></td><td>الـ API يُستخدم حالياً عن طريق Scalar أو ملف <code>.http</code></td></tr>
+    <tr><td>Git</td><td><span class="badge warn">بدون commit</span></td><td>كل الملفات untracked، ولا يوجد أي commit بعد</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section class="page-break">
+<h2>2. البنية التقنية</h2>
+<p>المشروع مبني بطبقات منفصلة (Clean Architecture). كل طبقة تعتمد فقط على الطبقة اللي تحتها.</p>
+<div class="layers">
+  <div class="layer l1"><b>ServiceDesk.Api</b><span>Controllers · ProblemDetails بالعربي · Rate limiting · Scalar · SignalR · Hangfire</span></div>
+  <div class="layer l2"><b>ServiceDesk.Application</b><span>الخدمات حسب الوحدة · DTOs · FluentValidation · الذكاء المحلي</span></div>
+  <div class="layer l3"><b>ServiceDesk.Infrastructure</b><span>EF Core · Migrations · Seeder · JWT · التخزين</span></div>
+  <div class="layer l4"><b>ServiceDesk.Domain</b><span>الكيانات · الأدوار · رموز الحالات · قواعد انتقال البلاغ</span></div>
+</div>
+<table>
+  <thead><tr><th style="width:30%">المجال</th><th>التقنية</th></tr></thead>
+  <tbody>
+    <tr><td>الإطار</td><td>ASP.NET Core 10 Web API (.NET SDK 10.0.400)</td></tr>
+    <tr><td>قاعدة البيانات</td><td>SQL Server عبر EF Core 10، وأسماء الجداول بنمط snake_case</td></tr>
+    <tr><td>الهوية والدخول</td><td>ASP.NET Core Identity + JWT (access 15 دقيقة، refresh 7 أيام مع تدوير)</td></tr>
+    <tr><td>المهام الخلفية</td><td>Hangfire على نفس قاعدة البيانات (schema <code>hangfire</code>)</td></tr>
+    <tr><td>الوقت الحقيقي</td><td>SignalR على <code>/hubs/live</code></td></tr>
+    <tr><td>الذكاء</td><td>نموذج محلي multilingual-e5-small (ONNX) مع بديل إحصائي عند غيابه</td></tr>
+    <tr><td>التقارير PDF</td><td>QuestPDF، عربي من اليمين لليسار</td></tr>
+    <tr><td>السجلات والتوثيق</td><td>Serilog · Scalar على <code>/scalar/v1</code> · Health checks</td></tr>
+    <tr><td>الاختبارات</td><td>xUnit v3 · Shouldly · اختبارات تكامل على SQL Server حقيقي</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section>
+<h2>3. الأدوار والصلاحيات</h2>
+<p>يوجد 10 أدوار. الصلاحيات على الـ endpoints مجمّعة بمجموعات ثابتة بالكود.</p>
+<table>
+  <thead><tr><th style="width:22%">الدور</th><th style="width:20%">الاسم بالعربي</th><th>ماذا يفعل</th></tr></thead>
+  <tbody>
+    <tr><td><code>Requester</code></td><td>مستفيد داخلي</td><td>يفتح بلاغاته ويتابعها، يؤكد الحل أو يرفضه، ويقيّم الخدمة</td></tr>
+    <tr><td><code>ExternalRequester</code></td><td>مستفيد خارجي</td><td>نفس صلاحيات المستفيد، يسجّل بنفسه ويبقى معلّقاً حتى يوافق المدير</td></tr>
+    <tr><td><code>Tier1</code></td><td>فني خدمة أول</td><td>يستلم البلاغات الجديدة، يصنّفها، ويحلّها أو يصعّدها</td></tr>
+    <tr><td><code>Tier2</code></td><td>فني متقدم</td><td>يعالج البلاغات المصعّدة من المستوى الأول</td></tr>
+    <tr><td><code>Tier3</code></td><td>أخصائي الأنظمة</td><td>المستوى الأخير للمشاكل المعقدة</td></tr>
+    <tr><td><code>FieldTech</code></td><td>فني ميداني</td><td>ينفّذ الزيارات الميدانية ويوثّقها</td></tr>
+    <tr><td><code>Supervisor</code></td><td>مشرف الوردية</td><td>يشرف على كل البلاغات، يدير جدول الورديات ويعتمد التسليم</td></tr>
+    <tr><td><code>Manager</code></td><td>مدير المركز</td><td>يوافق على التسجيلات، يعتمد المقالات، يرى التقارير وسجل التدقيق</td></tr>
+    <tr><td><code>QualityCoordinator</code></td><td>منسق الجودة</td><td>قراءة فقط: التقييمات والتقارير ولوحة المتابعة</td></tr>
+    <tr><td><code>Admin</code></td><td>مدير النظام</td><td>المستخدمون، الأقسام، الجهات، التصنيفات، الأولويات، الإعدادات</td></tr>
+  </tbody>
+</table>
+<div class="grid2">
+  <div class="card c-navy"><h4>مجموعات الصلاحيات</h4><ul>
+    <li><b>Admins:</b> مدير النظام فقط</li>
+    <li><b>Management:</b> مدير المركز + مدير النظام</li>
+    <li><b>Staff:</b> كل الموظفين الفنيين والإداريين</li>
+    <li><b>Agents:</b> الموظفون عدا منسق الجودة</li>
+    <li><b>Overseers:</b> المشرف والمدير ومدير النظام، يتصرفون بأي بلاغ</li>
+  </ul></div>
+  <div class="card c-teal"><h4>حسابات الدخول للتجربة</h4><ul>
+    <li>مدير النظام: <code>admin</code> / <code>Admin@12345</code> (Development)</li>
+    <li>Staging: كلمة المرور في <code>deploy\out\staging\secrets.json</code></li>
+    <li>أداة توليد البيانات: <code>tier1</code>، <code>manager</code>، ... بكلمة مرور تُطبع عند التشغيل</li>
+  </ul></div>
+</div>
+</section>
+
+<section class="page-break">
+<h2>4. الوحدات والمميزات</h2>
+
+<div class="grid2">
+  <div class="card c-blue"><h4>الدخول والحسابات <span class="ltr">/api/auth</span></h4><ul>
+    <li>دخول باسم المستخدم أو الإيميل</li>
+    <li>refresh token مشفّر ومتدوّر، وإعادة استخدامه تلغي الجلسة كلها</li>
+    <li>قفل بعد 5 محاولات فاشلة لمدة 15 دقيقة</li>
+    <li>تسجيل المستفيد الخارجي ثم موافقة المدير</li>
+    <li>تغيير كلمة المرور والخروج من كل الأجهزة</li>
+  </ul></div>
+  <div class="card c-teal"><h4>بوابة المستفيد <span class="ltr">/api/me/tickets</span></h4><ul>
+    <li>فتح بلاغ بالأسئلة الأربعة: الوصف، الجهاز، الموقع، هل يتكرر</li>
+    <li>متابعة البلاغات وملخص الحالة</li>
+    <li>إضافة ملاحظات ومرفقات</li>
+    <li>تأكيد الحل أو رفضه، ثم التقييم</li>
+  </ul></div>
+  <div class="card c-violet"><h4>معالجة البلاغات <span class="ltr">/api/tickets</span></h4><ul>
+    <li>قائمة وعدّادات حسب الحالة، وتفاصيل البلاغ</li>
+    <li>فتح بلاغ نيابة عن المستفيد (الهاتف)</li>
+    <li>استلام، إسناد لفني أو قسم، تصنيف، تحديثات</li>
+    <li>حل، تصعيد، زيارة ميدانية، دمج المكرر، مرفقات</li>
+  </ul></div>
+  <div class="card c-amber"><h4>الزيارات الميدانية <span class="ltr">/api/field-visits</span></h4><ul>
+    <li>مجدولة ← في الطريق ← جارية ← مكتملة أو ملغاة</li>
+    <li>إعادة الجدولة</li>
+    <li>المستفيد يرى الموعد والحالة من البوابة</li>
+    <li>الإكمال مع "تم الحل" ينقل البلاغ لانتظار التأكيد</li>
+  </ul></div>
+  <div class="card c-navy"><h4>الورديات والتسليم <span class="ltr">/api/shifts · /api/handovers</span></h4><ul>
+    <li>3 ورديات: صباحية 7–15، مسائية 15–23، ليلية 23–7</li>
+    <li>جدول الورديات واستدعاء المناوب</li>
+    <li>تسليم بملاحظة لكل بلاغ مفتوح، ثم استلام الخليفة</li>
+    <li>اعتماد المشرف وتقرير نهاية الوردية</li>
+  </ul></div>
+  <div class="card c-teal"><h4>قاعدة المعرفة <span class="ltr">/api/kb</span></h4><ul>
+    <li>بحث بالمعنى ثم بالكلمات، والمقالات الأكثر استخداماً</li>
+    <li>إنشاء مقالة من بلاغ محلول</li>
+    <li>مسودة ← إرسال ← اعتماد أو إرجاع ← أرشفة</li>
+    <li>تصويت على فائدة المقالة</li>
+  </ul></div>
+  <div class="card c-violet"><h4>الذكاء المحلي</h4><ul>
+    <li>اقتراح التصنيف والأولوية، ويلتقط عبارات الاستعجال</li>
+    <li>حلول من بلاغات مشابهة، وكشف البلاغ المكرر</li>
+    <li>مساعد "اسأل قبل أن تفتح بلاغاً"</li>
+    <li>المبدأ: الذكاء يقترح والفني يقرر</li>
+  </ul></div>
+  <div class="card c-red"><h4>التقارير والمتابعة <span class="ltr">/api/dashboard · /api/reports</span></h4><ul>
+    <li>لوحة حية: عدّادات، مؤشرات مقابل المستهدفات، "يحتاجك الآن"</li>
+    <li>مؤشرات حسب الفترة والأولوية والفني</li>
+    <li>تقرير شهري PDF بالعربي</li>
+    <li>سجل التدقيق: من غيّر ماذا، والقيم القديمة والجديدة</li>
+  </ul></div>
+  <div class="card c-blue"><h4>البيانات المرجعية</h4><ul>
+    <li>الأولويات وأزمنتها، والحالات، والتصنيفات</li>
+    <li>الأقسام والجهات، وأسباب التصعيد</li>
+    <li>القوالب، والإعدادات العامة</li>
+    <li>التعديل لمدير النظام فقط، وبدون حذف (إيقاف فقط)</li>
+  </ul></div>
+  <div class="card c-amber"><h4>الإشعارات والتقييمات</h4><ul>
+    <li>إشعارات فورية عبر SignalR مع عدّاد غير المقروء</li>
+    <li>تحديث فوري للوحة عند تغيّر أي بلاغ</li>
+    <li>تقييم 1–5، والتقييم 1–2 يذهب للجودة والمشرف</li>
+    <li>ملخص التقييمات لمنسق الجودة</li>
+  </ul></div>
+</div>
+
+<h3>أولويات الخدمة (SLA)</h3>
+<table>
+  <thead><tr><th style="width:12%">الرمز</th><th style="width:14%">الاسم</th><th style="width:22%">أول رد</th><th style="width:20%">الحل</th><th>متى تُستخدم</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge bad">P1</span></td><td>حرج</td><td>15 دقيقة + تنبيه المدير</td><td>4 ساعات</td><td>توقف قسم كامل أو خطر أمني</td></tr>
+    <tr><td><span class="badge warn">P2</span></td><td>عالٍ</td><td>30 دقيقة</td><td>8 ساعات</td><td>موظف متوقف عن العمل بلا بديل</td></tr>
+    <tr><td><span class="badge info">P3</span></td><td>متوسط</td><td>ساعتان</td><td>3 أيام</td><td>توجد طريقة بديلة مؤقتة</td></tr>
+    <tr><td><span class="badge ok">P4</span></td><td>منخفض</td><td>24 ساعة</td><td>5 أيام</td><td>طلبات وملاحظات</td></tr>
+  </tbody>
+</table>
+<p style="font-size:9pt;color:var(--muted)">الوقت يُحسب 24/7، ومدير النظام يقدر يعدّل هذه الأزمنة.</p>
+</section>
+
+<section class="page-break">
+<h2>5. طريقة سير العمل</h2>
+<h3>حالات البلاغ</h3>
+<div class="flow">
+  <div class="st s-new">جديد<small>New</small></div><span class="arrow">←</span>
+  <div class="st s-work">قيد المعالجة<small>InProgress · Transferred · FieldVisit</small></div><span class="arrow">←</span>
+  <div class="st s-wait">بانتظار المستفيد<small>PendingRequester</small></div><span class="arrow">←</span>
+  <div class="st s-wait">بانتظار التأكيد<small>AwaitingConfirmation</small></div><span class="arrow">←</span>
+  <div class="st s-done">مغلق<small>Closed</small></div>
+</div>
+<p style="font-size:9.4pt;color:var(--muted)">أي حالة مفتوحة يمكن أن تنتقل إلى <b style="color:var(--red)">ملغى (Cancelled)</b>. رفض المستفيد للحل يرجّع البلاغ من "بانتظار التأكيد" إلى "قيد المعالجة". حالتا "مغلق" و"ملغى" نهائيتان.</p>
+
+<h3>رحلة البلاغ خطوة بخطوة</h3>
+<ol class="steps">
+  <li><b>فتح البلاغ:</b> المستفيد يفتحه من البوابة، أو الفني يفتحه نيابة عنه بالهاتف. قبلها يقدر المستفيد يسأل المساعد الذكي، وإذا انحلت المشكلة ما يحتاج بلاغ.</li>
+  <li><b>التوجيه التلقائي:</b> يظهر البلاغ لكل فنيي المستوى الأول بالوردية الحالية. إذا التصنيف إله قسم افتراضي، ينسند البلاغ لهذا القسم.</li>
+  <li><b>الاستلام والتصنيف:</b> الفني يستلم البلاغ ويحدد التصنيف والأولوية، ويشوف اقتراحات الذكاء ويقرر يقبلها أو يرفضها.</li>
+  <li><b>المعالجة:</b> تحديثات ومرفقات، أو طلب معلومات من المستفيد، وهذا يوقف عدّاد الـ SLA مؤقتاً.</li>
+  <li><b>التصعيد أو التحويل:</b> بقالب يذكر السبب والوقت المصروف وما تمت تجربته، إلى فني محدد أو فريق أخصائيين أو المستوى التالي.</li>
+  <li><b>الزيارة الميدانية:</b> عند الحاجة يُجدول فني ميداني، والمستفيد يتابع الموعد والحالة.</li>
+  <li><b>الحل:</b> الفني يكتب الحل، فينتقل البلاغ إلى "بانتظار التأكيد" ويُبلَّغ المستفيد بقالب الإغلاق.</li>
+  <li><b>التأكيد والتقييم:</b> المستفيد يؤكد فيُغلق البلاغ، أو يرفض فيرجع للمعالجة. إذا ما ردّ خلال المدة المحددة يُغلق تلقائياً. بعد الإغلاق يقيّم الخدمة.</li>
+  <li><b>المعرفة:</b> الحل الناجح يتحول إلى مقالة، وبعد اعتماد المدير تصير متاحة للبحث وللمساعد الذكي.</li>
+</ol>
+
+<h3>المهام الخلفية التي تعمل تلقائياً</h3>
+<table>
+  <thead><tr><th style="width:22%">المهمة</th><th style="width:18%">التكرار</th><th>ماذا تفعل</th></tr></thead>
+  <tbody>
+    <tr><td><code>sla-monitor</code></td><td>كل دقيقة</td><td>تنبيه مبكر قبل انتهاء المهلة، وتعليم التجاوز، وتصعيد تلقائي للمدراء، وتنبيه المستوى الأول. كل حدث يُرسل مرة واحدة فقط لكل بلاغ.</td></tr>
+    <tr><td><code>auto-close</code></td><td>كل 15 دقيقة</td><td>يغلق البلاغات المتروكة في "بانتظار التأكيد" بعد المدة المحددة</td></tr>
+    <tr><td><code>ai-index</code></td><td>كل 5 دقائق</td><td>يفهرس البلاغات والمقالات للبحث بالمعنى</td></tr>
+    <tr><td>الصيانة اليومية</td><td>يومياً</td><td>تنظيف الـ tokens المنتهية والإشعارات القديمة المقروءة، ونسخة احتياطية اختيارية</td></tr>
+  </tbody>
+</table>
+
+<h3>تسليم الوردية</h3>
+<div class="flow">
+  <div class="st s-work">الفني يكتب ملاحظة لكل بلاغ مفتوح</div><span class="arrow">←</span>
+  <div class="st s-wait">الخليفة يستلم وتنتقل الملكية</div><span class="arrow">←</span>
+  <div class="st s-done">المشرف يعتمد ويصدر تقرير الوردية</div>
+</div>
+<p style="font-size:9.4pt;color:var(--muted)">المبدأ: لا يغادر الفني قبل أن يستلم خليفته تذاكره المفتوحة.</p>
+</section>
+
+<section class="page-break">
+<h2>6. مرجع الـ API الكامل (116 endpoint)</h2>
+<p>كل المسارات تبدأ بـ <code>/api</code>. الطلبات المحمية تحتاج الهيدر <code>Authorization: Bearer &lt;accessToken&gt;</code>. المعرّفات كلها من نوع Guid.</p>
+
+<h3>دليل الصلاحيات المستخدمة في الجداول</h3>
+<table class="ep legend">
+  <thead><tr><th style="width:20%">الرمز</th><th>من يملك الصلاحية</th></tr></thead>
+  <tbody>
+    <tr><td><span class="p p-pub">عام</span></td><td>بدون تسجيل دخول</td></tr>
+    <tr><td><span class="p p-any">مسجّل</span></td><td>أي مستخدم مسجّل دخول، ومن ضمنهم المستفيدون</td></tr>
+    <tr><td><span class="p p-staff">Staff</span></td><td>كل الموظفين: Tier1، Tier2، Tier3، FieldTech، Supervisor، Manager، QualityCoordinator، Admin</td></tr>
+    <tr><td><span class="p p-agent">Agents</span></td><td>الموظفون اللي يعالجون البلاغات، يعني Staff عدا منسق الجودة</td></tr>
+    <tr><td><span class="p p-sup">Sup+Mgmt</span></td><td>مشرف الوردية + مدير المركز + مدير النظام</td></tr>
+    <tr><td><span class="p p-view">Viewers</span></td><td>مشرف الوردية + منسق الجودة + مدير المركز + مدير النظام</td></tr>
+    <tr><td><span class="p p-mgmt">Mgmt</span></td><td>مدير المركز + مدير النظام</td></tr>
+    <tr><td><span class="p p-admin">Admin</span></td><td>مدير النظام فقط</td></tr>
+  </tbody>
+</table>
+
+<h3>6.1 الدخول والحساب <span class="ltr">/api/auth</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/login</td><td><span class="p p-pub">عام</span></td><td>دخول باسم المستخدم أو الإيميل. المدخلات: <code>login</code>، <code>password</code>. يرجع access token و refresh token. محدود بـ 10 طلبات بالدقيقة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/refresh</td><td><span class="p p-pub">عام</span></td><td>تبديل الـ refresh token بزوج جديد. القديم يُلغى، وإعادة استخدامه تلغي كل الجلسة. المدخلات: <code>refreshToken</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/logout</td><td><span class="p p-pub">عام</span></td><td>إلغاء الـ refresh token لهذا الجهاز. المدخلات: <code>refreshToken</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/logout-all</td><td><span class="p p-any">مسجّل</span></td><td>الخروج من كل الأجهزة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/register</td><td><span class="p p-pub">عام</span></td><td>تسجيل مستفيد خارجي، والحساب يبقى معلّقاً لحين موافقة المدير. المدخلات: <code>fullName</code>، <code>userName</code>، <code>email</code>، <code>phoneNumber</code>، <code>organizationId</code>، <code>password</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/auth/me</td><td><span class="p p-any">مسجّل</span></td><td>ملف المستخدم الحالي: الاسم، الدور، القسم، الجهة، الموقع</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/auth/change-password</td><td><span class="p p-any">مسجّل</span></td><td>تغيير كلمة المرور. المدخلات: <code>currentPassword</code>، <code>newPassword</code></td></tr>
+  </tbody>
+</table>
+
+<h3>6.2 إدارة المستخدمين والتسجيلات <span class="ltr">/api/admin</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/admin/registrations</td><td><span class="p p-mgmt">Mgmt</span></td><td>تسجيلات المستفيدين الخارجيين، المعلّقة أولاً. فلتر: <code>status</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/admin/registrations/{id}/approve</td><td><span class="p p-mgmt">Mgmt</span></td><td>الموافقة على التسجيل، فيصير الحساب فعّالاً</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/admin/registrations/{id}/reject</td><td><span class="p p-mgmt">Mgmt</span></td><td>رفض التسجيل. المدخلات: <code>reason</code> اختياري</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/admin/users</td><td><span class="p p-admin">Admin</span></td><td>قائمة المستخدمين مع صفحات. فلاتر: <code>search</code>، <code>role</code>، <code>status</code>، <code>userType</code>، <code>page</code>، <code>pageSize</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/admin/users/{id}</td><td><span class="p p-admin">Admin</span></td><td>تفاصيل مستخدم</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/admin/users</td><td><span class="p p-admin">Admin</span></td><td>إنشاء مستخدم. المدخلات: <code>userName</code>، <code>email</code>، <code>fullName</code>، <code>phoneNumber</code>، <code>password</code>، <code>userType</code>، <code>role</code>، <code>departmentId</code>، <code>organizationId</code>، <code>location</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/admin/users/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل مستخدم، ومنها الدور والحالة (Active / Suspended ...)</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/admin/users/{id}/reset-password</td><td><span class="p p-admin">Admin</span></td><td>تعيين كلمة مرور جديدة. المدخلات: <code>newPassword</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/admin/users/{id}/unlock</td><td><span class="p p-admin">Admin</span></td><td>فك قفل الحساب بعد المحاولات الفاشلة</td></tr>
+  </tbody>
+</table>
+
+<h3>6.3 بوابة المستفيد <span class="ltr">/api/me/tickets</span></h3>
+<p class="hint">المستفيد يرى بلاغاته فقط. أي بلاغ لغيره يرجع 404.</p>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/me/tickets</td><td><span class="p p-any">مسجّل</span></td><td>بلاغاتي. فلاتر: <code>state</code> (all / open / closed)، <code>search</code> ويبحث حتى بالحلول المطبّقة، <code>page</code>، <code>pageSize</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/me/tickets/summary</td><td><span class="p p-any">مسجّل</span></td><td>ملخص: عدد المفتوحة والمغلقة وما ينتظر تأكيدي</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/me/tickets/{id}</td><td><span class="p p-any">مسجّل</span></td><td>تفاصيل البلاغ والتحديثات الظاهرة للمستفيد والزيارة الميدانية</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets</td><td><span class="p p-any">مسجّل</span></td><td>فتح بلاغ ويرجع رقمه فوراً. المدخلات: <code>description</code> (إلزامي)، <code>title</code>، <code>affectedItem</code>، <code>location</code>، <code>contactPhone</code>، <code>categoryId</code>، <code>errorCode</code>، <code>firstSeenAt</code>، <code>isRecurring</code>، <code>whatChanged</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets/{id}/notes</td><td><span class="p p-any">مسجّل</span></td><td>إضافة ملاحظة أو رد. المدخلات: <code>body</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets/{id}/confirm</td><td><span class="p p-any">مسجّل</span></td><td>"نعم، أكّد وقيّم": يغلق البلاغ. المدخلات: <code>score</code> (1–5) و<code>comment</code> اختياريان</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets/{id}/reject</td><td><span class="p p-any">مسجّل</span></td><td>"لا، ما زالت قائمة": يعيد فتح البلاغ. المدخلات: <code>reason</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets/{id}/rating</td><td><span class="p p-any">مسجّل</span></td><td>تقييم بلاغ مغلق. المدخلات: <code>score</code>، <code>comment</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/me/tickets/{id}/attachments</td><td><span class="p p-any">مسجّل</span></td><td>رفع مرفق (multipart): <code>file</code>، <code>note</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/me/tickets/{id}/attachments/{attachmentId}</td><td><span class="p p-any">مسجّل</span></td><td>تنزيل مرفق ظاهر للمستفيد</td></tr>
+  </tbody>
+</table>
+
+<h3>6.4 معالجة البلاغات (فريق الدعم) <span class="ltr">/api/tickets</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets</td><td><span class="p p-staff">Staff</span></td><td>لوحة البلاغات، مرتبة بالأولوية ثم الوقت المتبقي. <code>view</code>: all، p1، breached، transferred، awaiting، mine، unassigned، closed. فلاتر: <code>status</code>، <code>priorityId</code>، <code>categoryId</code>، <code>departmentId</code>، <code>requesterId</code>، <code>search</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets/counts</td><td><span class="p p-staff">Staff</span></td><td>عدّادات تبويبات اللوحة</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets/{id}</td><td><span class="p p-staff">Staff</span></td><td>التفاصيل الكاملة: السجل، المرفقات، الـ SLA، التصعيدات، الزيارات</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets</td><td><span class="p p-agent">Agents</span></td><td>فتح بلاغ نيابة عن متصل (الهاتف)، والفني يصير المالك. المدخلات: <code>requesterId</code> + حقول البلاغ + <code>priorityId</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets/{id}/suggestions</td><td><span class="p p-staff">Staff</span></td><td>اقتراحات الذكاء: تصنيف، أولوية، بلاغ أصلي مكرر، حلول مشابهة. كل اقتراح مع نسبة ثقة وسبب</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/suggestions/{sid}/accept</td><td><span class="p p-agent">Agents</span></td><td>قبول الاقتراح وتطبيقه بنفس قواعد التطبيق اليدوي</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/suggestions/{sid}/reject</td><td><span class="p p-agent">Agents</span></td><td>رفض الاقتراح، ويُسجَّل لحساب دقة الذكاء</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/take</td><td><span class="p p-agent">Agents</span></td><td>استلام البلاغ: يصير المستلم مالكاً إذا ما إله مالك، وإلا يصير المنفّذ</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/assign</td><td><span class="p p-agent">Agents</span></td><td>تحويل التنفيذ لفني أو لفريق أخصائيين، والملكية تبقى. المدخلات: <code>assigneeId</code>، <code>departmentId</code>، <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/updates</td><td><span class="p p-agent">Agents</span></td><td>رد للمستفيد أو ملاحظة داخلية. المدخلات: <code>body</code>، <code>visibleToRequester</code>، <code>templateId</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/status</td><td><span class="p p-agent">Agents</span></td><td>تغيير الحالة يدوياً إلى InProgress أو PendingRequester (يوقف الـ SLA) أو Cancelled. المدخلات: <code>statusCode</code>، <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/classify</td><td><span class="p p-agent">Agents</span></td><td>تأكيد أو تغيير الأولوية والتصنيف. تغيير الأولوية يعيد حساب مواعيد الـ SLA. المدخلات: <code>priorityId</code>، <code>categoryId</code>، <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/resolve</td><td><span class="p p-agent">Agents</span></td><td>تسجيل الحل، فينتقل البلاغ لانتظار تأكيد المستفيد. المدخلات: <code>resolutionSummary</code>، <code>templateId</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/escalate</td><td><span class="p p-agent">Agents</span></td><td>التصعيد بالقالب. المدخلات: <code>reasonId</code>، <code>stepsTried</code>، ومعها <code>toTier</code> أو <code>toUserId</code> أو <code>toDepartmentId</code>، و<code>reasonNote</code>، <code>templateId</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets/{id}/escalations</td><td><span class="p p-staff">Staff</span></td><td>سجل تصعيدات البلاغ</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/field-visits</td><td><span class="p p-agent">Agents</span></td><td>جدولة زيارة ميدانية، والتنفيذ ينتقل للفني الميداني. المدخلات: <code>technicianId</code>، <code>scheduledAt</code>، <code>location</code>، <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/duplicate</td><td><span class="p p-agent">Agents</span></td><td>تعليم البلاغ كمكرر لبلاغ آخر. المدخلات: <code>duplicateOfId</code>، <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/tickets/{id}/attachments</td><td><span class="p p-agent">Agents</span></td><td>رفع مرفق، داخلي إلا إذا <code>visibleToRequester=true</code>. multipart: <code>file</code>، <code>note</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/tickets/{id}/attachments/{attachmentId}</td><td><span class="p p-staff">Staff</span></td><td>تنزيل مرفق، دائماً كتنزيل وليس عرضاً داخل المتصفح</td></tr>
+  </tbody>
+</table>
+
+<h3>6.5 الزيارات الميدانية والقوالب</h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/field-visits</td><td><span class="p p-staff">Staff</span></td><td>الزيارات: في الطريق، ثم الجارية، ثم المجدولة حسب الوقت، ثم المنتهية. فلاتر: <code>status</code>، <code>technicianId</code>، <code>mine</code>، <code>from</code>، <code>to</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/field-visits/{id}</td><td><span class="p p-staff">Staff</span></td><td>تفاصيل زيارة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/field-visits/{id}/reschedule</td><td><span class="p p-agent">Agents</span></td><td>تغيير الموعد. المدخلات: <code>scheduledAt</code>، <code>reason</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/field-visits/{id}/on-the-way</td><td><span class="p p-agent">Agents</span></td><td>الفني في الطريق، والمستفيد يرى الحالة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/field-visits/{id}/start</td><td><span class="p p-agent">Agents</span></td><td>بدء العمل في الموقع</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/field-visits/{id}/complete</td><td><span class="p p-agent">Agents</span></td><td>توثيق الزيارة. مع <code>resolved=true</code> ينتقل البلاغ لانتظار التأكيد. المدخلات: <code>report</code>، <code>resolved</code>، <code>resolutionSummary</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/field-visits/{id}/cancel</td><td><span class="p p-agent">Agents</span></td><td>إلغاء الزيارة. المدخلات: <code>reason</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/templates</td><td><span class="p p-staff">Staff</span></td><td>القوالب حسب <code>type</code>: ProblemDescription، Escalation، Closure، Reply</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/templates</td><td><span class="p p-mgmt">Mgmt</span></td><td>إنشاء قالب. المدخلات: <code>type</code>، <code>name</code>، <code>body</code>، <code>isActive</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/templates/{id}</td><td><span class="p p-mgmt">Mgmt</span></td><td>تعديل قالب</td></tr>
+  </tbody>
+</table>
+<p class="hint">المتغيرات المتاحة داخل القوالب: <code>{ticket_number}</code> <code>{reason}</code> <code>{to}</code> <code>{minutes}</code> <code>{steps_tried}</code> <code>{resolution}</code> <code>{requester}</code> <code>{location}</code> <code>{description}</code> <code>{first_seen}</code></p>
+
+<h3>6.6 الورديات وتسليمها <span class="ltr">/api/shifts · /api/handovers</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/shifts</td><td><span class="p p-staff">Staff</span></td><td>تعريفات الورديات: الصباحية، المسائية، الليلية</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/shifts/current</td><td><span class="p p-staff">Staff</span></td><td>الوردية الحالية والتالية مع أعضائهما</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/shifts/day</td><td><span class="p p-staff">Staff</span></td><td>ورديات يوم معيّن مع حالة التسليم. <code>date</code> اختياري</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/shifts/schedule</td><td><span class="p p-staff">Staff</span></td><td>الجدول بين تاريخين، بحد أقصى 62 يوماً. <code>from</code>، <code>to</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/shifts/schedule</td><td><span class="p p-sup">Sup+Mgmt</span></td><td>تحديد من يعمل بوردية يوم معيّن. المدخلات: <code>workDate</code>، <code>shiftId</code>، <code>members[]</code> وكل عضو فيه <code>userId</code> و<code>isStandby</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/shifts/standby/call</td><td><span class="p p-sup">Sup+Mgmt</span></td><td>استدعاء احتياطي الوردية الحالية. المدخلات: <code>reason</code>. يرجع عدد من تم إشعارهم</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/handovers/draft</td><td><span class="p p-agent">Agents</span></td><td>مسودة تسليم جاهزة: إحصائيات ورديتي، كل بلاغاتي المفتوحة، والمستلمون المحتملون</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/handovers</td><td><span class="p p-agent">Agents</span></td><td>إرسال التسليم. المدخلات: <code>toUserId</code>، <code>items[]</code> وكل عنصر فيه <code>ticketId</code> و<code>note</code>، و<code>summary</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/handovers</td><td><span class="p p-staff">Staff</span></td><td>التسليمات. فلاتر: <code>date</code>، <code>status</code>، <code>mine</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/handovers/{id}</td><td><span class="p p-staff">Staff</span></td><td>تفاصيل تسليم</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/handovers/{id}/receive</td><td><span class="p p-agent">Agents</span></td><td>الخليفة يستلم، وتنتقل إليه ملكية البلاغات المفتوحة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/handovers/{id}/approve</td><td><span class="p p-sup">Sup+Mgmt</span></td><td>اعتماد التسليم وتوليد تقرير نهاية الوردية</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/handovers/{id}/report</td><td><span class="p p-staff">Staff</span></td><td>تقرير نهاية الوردية، متاح بعد الاعتماد</td></tr>
+  </tbody>
+</table>
+
+<h3>6.7 قاعدة المعرفة والمساعد الذكي <span class="ltr">/api/kb</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/assistant</td><td><span class="p p-any">مسجّل</span></td><td>"اسأل قبل أن تفتح بلاغاً": إجابة بالمعنى من المقالات المعتمدة فقط مع مصدرها. المدخلات: <code>question</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/assistant/{sid}/resolved</td><td><span class="p p-any">مسجّل</span></td><td>"حُلّت المشكلة، لا حاجة للبلاغ". لصاحب السؤال فقط</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/assistant/{sid}/not-helpful</td><td><span class="p p-any">مسجّل</span></td><td>الإجابة لم تفد</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/kb</td><td><span class="p p-any">مسجّل</span></td><td>بحث بالمقالات المنشورة مع تطبيع النص العربي. <code>q</code>، <code>categoryId</code>، <code>page</code>، <code>pageSize</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/kb/popular</td><td><span class="p p-any">مسجّل</span></td><td>"الأكثر فائدة". <code>take</code> وقيمته الافتراضية 5</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/kb/categories</td><td><span class="p p-any">مسجّل</span></td><td>التصنيفات مع عدد المقالات المنشورة بكل تصنيف</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/suggest</td><td><span class="p p-any">مسجّل</span></td><td>"قبل أن ترسل: جرّب هذه الحلول" أثناء كتابة المشكلة. المدخلات: <code>text</code>، <code>take</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/kb/{id}</td><td><span class="p p-any">مسجّل</span></td><td>صفحة المقالة وتحسب مشاهدة. غير المنشورة للموظفين فقط</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/{id}/vote</td><td><span class="p p-any">مسجّل</span></td><td>"هل أفادك؟" صوت واحد لكل مستخدم ويقبل التغيير. المدخلات: <code>helpful</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/kb/manage</td><td><span class="p p-staff">Staff</span></td><td>كل المقالات حسب الحالة، المعلّقة أولاً. <code>status</code>، <code>mine</code>، <code>q</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb</td><td><span class="p p-staff">Staff</span></td><td>مسودة مقالة. المدخلات: <code>title</code>، <code>body</code>، <code>categoryId</code>، <code>sourceTicketId</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/from-ticket/{ticketId}</td><td><span class="p p-staff">Staff</span></td><td>تحويل بلاغ محلول إلى مسودة مقالة مربوطة بمصدرها</td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/kb/{id}</td><td><span class="p p-staff">Staff</span></td><td>تعديل مقالة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/{id}/submit</td><td><span class="p p-staff">Staff</span></td><td>إرسال المقالة للاعتماد</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/{id}/approve</td><td><span class="p p-mgmt">Mgmt</span></td><td>اعتماد ونشر المقالة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/{id}/send-back</td><td><span class="p p-mgmt">Mgmt</span></td><td>إرجاع المقالة للكاتب. المدخلات: <code>note</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/kb/{id}/archive</td><td><span class="p p-mgmt">Mgmt</span></td><td>أرشفة المقالة</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/ratings/summary</td><td><span class="p p-view">Viewers</span></td><td>المتوسط، توزيع 1–5، نسبة البلاغات المقيّمة، ومتوسط كل فني. الافتراضي آخر 30 يوماً</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/ratings</td><td><span class="p p-view">Viewers</span></td><td>التقييمات مع التعليقات، الأقل أولاً. <code>maxScore=2</code> يعطي ما يحتاج متابعة</td></tr>
+  </tbody>
+</table>
+<p class="hint">ملاحظة: صلاحية <code>/ratings</code> هي منسق الجودة والمشرف والإدارة، وهي نفس مجموعة Viewers.</p>
+
+<h3>6.8 لوحة المتابعة والتقارير والتدقيق</h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/dashboard/live</td><td><span class="p p-view">Viewers</span></td><td>عدّادات، مؤشرات مقابل المستهدفات، "يحتاجك الآن"، أكثر المشاكل تكراراً. <code>kpiDays</code> وقيمته الافتراضية 90. مخزّنة 10 ثوانٍ</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/reports/kpis</td><td><span class="p p-view">Viewers</span></td><td>تقرير المؤشرات لفترة. <code>from</code>، <code>to</code>، والافتراضي الشهر الحالي</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/reports/monthly</td><td><span class="p p-view">Viewers</span></td><td>تقرير شهر معيّن بصيغة JSON. <code>year</code>، <code>month</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/reports/monthly.pdf</td><td><span class="p p-view">Viewers</span></td><td>التقرير الشهري PDF بالعربي من اليمين لليسار</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/admin/audit-logs</td><td><span class="p p-mgmt">Mgmt</span></td><td>من غيّر ماذا ومتى مع القيم القديمة والجديدة والـ IP. فلاتر: <code>entity</code>، <code>entityId</code>، <code>userId</code>، <code>action</code>، <code>from</code>، <code>to</code></td></tr>
+  </tbody>
+</table>
+
+<h3>6.9 الإشعارات <span class="ltr">/api/notifications</span></h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/notifications</td><td><span class="p p-any">مسجّل</span></td><td>إشعاراتي. <code>unreadOnly</code>، <code>page</code>، <code>pageSize</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/notifications/unread-count</td><td><span class="p p-any">مسجّل</span></td><td>عدد غير المقروء: <code>{ count }</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/notifications/{id}/read</td><td><span class="p p-any">مسجّل</span></td><td>تعليم إشعار كمقروء</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/notifications/read-all</td><td><span class="p p-any">مسجّل</span></td><td>تعليم الكل كمقروء</td></tr>
+  </tbody>
+</table>
+
+<h3>6.10 البيانات المرجعية والإعدادات</h3>
+<table class="ep">
+  <thead><tr><th class="c-m">الطريقة</th><th class="c-p">المسار</th><th class="c-r">الصلاحية</th><th>الوصف والمدخلات</th></tr></thead>
+  <tbody>
+    <tr><td><span class="m get">GET</span></td><td class="path">/priorities</td><td><span class="p p-any">مسجّل</span></td><td>الأولويات P1–P4 وأزمنتها</td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/priorities/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل الاسم والأزمنة. المدخلات: <code>name</code>، <code>firstResponseMinutes</code>، <code>resolutionMinutes</code>، <code>notifyManager</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/ticket-statuses</td><td><span class="p p-any">مسجّل</span></td><td>حالات البلاغ</td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/ticket-statuses/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل الاسم، والاسم الظاهر للمستفيد، والترتيب. الرمز نفسه ثابت. المدخلات: <code>name</code>، <code>requesterLabel</code>، <code>sortOrder</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/categories</td><td><span class="p p-any">مسجّل</span></td><td>التصنيفات. <code>includeInactive</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/categories</td><td><span class="p p-admin">Admin</span></td><td>إنشاء تصنيف. المدخلات: <code>name</code>، <code>parentId</code>، <code>defaultPriorityId</code>، <code>defaultDepartmentId</code>، <code>isActive</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/categories/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل تصنيف</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/departments</td><td><span class="p p-any">مسجّل</span></td><td>الأقسام. <code>includeInactive</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/departments</td><td><span class="p p-admin">Admin</span></td><td>إنشاء قسم. المدخلات: <code>name</code>، <code>parentId</code>، <code>isSpecialist</code>، <code>location</code>، <code>isActive</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/departments/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل قسم، والإيقاف يكون بـ <code>isActive=false</code></td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/organizations</td><td><span class="p p-pub">عام</span></td><td>الجهات الفعّالة، لنموذج تسجيل المستفيد الخارجي</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/organizations/all</td><td><span class="p p-mgmt">Mgmt</span></td><td>كل الجهات ومنها غير الفعّالة</td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/organizations</td><td><span class="p p-admin">Admin</span></td><td>إنشاء جهة. المدخلات: <code>name</code>، <code>contactPhone</code>، <code>isActive</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/organizations/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل جهة</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/escalation-reasons</td><td><span class="p p-staff">Staff</span></td><td>أسباب التصعيد. <code>includeInactive</code></td></tr>
+    <tr><td><span class="m post">POST</span></td><td class="path">/escalation-reasons</td><td><span class="p p-admin">Admin</span></td><td>إنشاء سبب. المدخلات: <code>name</code>، <code>isActive</code></td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/escalation-reasons/{id}</td><td><span class="p p-admin">Admin</span></td><td>تعديل سبب</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/roles</td><td><span class="p p-mgmt">Mgmt</span></td><td>الأدوار وأسماؤها العربية</td></tr>
+    <tr><td><span class="m get">GET</span></td><td class="path">/admin/settings</td><td><span class="p p-admin">Admin</span></td><td>إعدادات النظام</td></tr>
+    <tr><td><span class="m put">PUT</span></td><td class="path">/admin/settings/{key}</td><td><span class="p p-admin">Admin</span></td><td>تعديل إعداد. المدخلات: <code>value</code></td></tr>
+  </tbody>
+</table>
+</section>
+
+<section class="page-break">
+<h2>7. معايير مشتركة بين كل الـ endpoints</h2>
+<div class="grid2">
+  <div class="card c-blue"><h4>المصادقة</h4><ul>
+    <li>access token صالح 15 دقيقة، refresh token صالح 7 أيام</li>
+    <li>الـ refresh token يُخزَّن مشفّراً ويُبدَّل بكل استخدام</li>
+    <li>قفل الحساب بعد 5 محاولات فاشلة لمدة 15 دقيقة</li>
+    <li>المستفيد الخارجي لا يدخل قبل موافقة المدير</li>
+  </ul></div>
+  <div class="card c-teal"><h4>الصفحات (Pagination)</h4><ul>
+    <li>القوائم الكبيرة تقبل <code>page</code> و<code>pageSize</code></li>
+    <li>الرد يحمل العناصر والعدد الكلي</li>
+    <li>الافتراضي: 25 للوحة البلاغات، 20 لبلاغاتي والمستخدمين، 50 للتدقيق</li>
+  </ul></div>
+  <div class="card c-amber"><h4>حدود الطلبات (Rate limiting)</h4><ul>
+    <li>الدخول والتسجيل والتجديد: 10 بالدقيقة لكل IP</li>
+    <li>إنشاء البلاغات والملاحظات والمرفقات: 20 بالدقيقة لكل مستخدم</li>
+    <li>الحد العام: 600 طلب بالدقيقة لكل مستخدم</li>
+    <li>تجاوز الحد يرجع <code>429</code></li>
+  </ul></div>
+  <div class="card c-violet"><h4>المرفقات</h4><ul>
+    <li>الأنواع: png، jpg، jpeg، gif، webp، pdf، docx، xlsx، txt، log</li>
+    <li>يُفحص محتوى الملف الفعلي وليس الامتداد فقط</li>
+    <li>الحجم: 10 ميغابايت للملف، و20 ملفاً للبلاغ</li>
+    <li>التنزيل دائماً كملف لمنع تنفيذ أي محتوى بالمتصفح</li>
+  </ul></div>
+</div>
+
+<h3>صيغة الأخطاء (ProblemDetails)</h3>
+<p>كل خطأ يرجع بعنوان عربي <code>title</code> ورمز ثابت <code>code</code> تقدر الواجهة تعتمد عليه.</p>
+<table>
+  <thead><tr><th style="width:12%">الرمز</th><th style="width:22%">code</th><th>متى يحدث</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge warn">400</span></td><td><code>validation</code></td><td>مدخلات ناقصة أو غير صحيحة، مع قائمة الأخطاء لكل حقل</td></tr>
+    <tr><td><span class="badge warn">401</span></td><td>حسب الحالة</td><td>الـ token مفقود أو منتهي، أو بيانات الدخول خاطئة</td></tr>
+    <tr><td><span class="badge warn">403</span></td><td>حسب الحالة</td><td>الدور لا يملك الصلاحية</td></tr>
+    <tr><td><span class="badge info">404</span></td><td>حسب الكيان</td><td>السجل غير موجود، أو بلاغ لا يخص المستفيد</td></tr>
+    <tr><td><span class="badge info">409</span></td><td><code>concurrency</code> · <code>duplicate</code></td><td>تعديل متزامن من مستخدم آخر، أو إجراء تم تنفيذه مسبقاً</td></tr>
+    <tr><td><span class="badge info">422</span></td><td>حسب القاعدة</td><td>مخالفة قاعدة عمل، مثل انتقال حالة غير مسموح</td></tr>
+    <tr><td><span class="badge bad">500</span></td><td><code>server_error</code></td><td>خطأ غير متوقع، ويُسجَّل بالـ log</td></tr>
+  </tbody>
+</table>
+
+<h3>الوقت الحقيقي (SignalR)</h3>
+<p>الاتصال على <code>/hubs/live?access_token=...</code>. الأحداث تُرسل فقط بعد حفظ التغيير بقاعدة البيانات.</p>
+<table>
+  <thead><tr><th style="width:20%">الحدث</th><th style="width:30%">يُرسل إلى</th><th>المحتوى</th></tr></thead>
+  <tbody>
+    <tr><td><code>notification</code></td><td>صاحب الإشعار</td><td><code>id, type, message, ticketId, ticketNumber, isRead, createdAt</code></td></tr>
+    <tr><td><code>ticketChanged</code></td><td>كل فريق الدعم + صاحب البلاغ</td><td><code>ticketId, ticketNumber, statusCode</code>، والواجهة تعيد جلب البلاغ أو اللوحة</td></tr>
+  </tbody>
+</table>
+<h3>أنواع الإشعارات</h3>
+<table>
+  <thead><tr><th style="width:32%">النوع</th><th>متى</th></tr></thead>
+  <tbody>
+    <tr><td><code>TicketCreated</code></td><td>بلاغ جديد من البوابة، لفنيي المستوى الأول بالوردية</td></tr>
+    <tr><td><code>TicketUpdated</code></td><td>رد أو تحديث على البلاغ</td></tr>
+    <tr><td><code>TicketAssigned</code></td><td>إسناد البلاغ لفني أو لقسم</td></tr>
+    <tr><td><code>TicketEscalated</code></td><td>تصعيد يدوي أو تلقائي</td></tr>
+    <tr><td><code>AwaitingConfirmation</code></td><td>البلاغ محلول وينتظر تأكيد المستفيد</td></tr>
+    <tr><td><code>SlaWarning</code> · <code>SlaBreached</code></td><td>اقتراب انتهاء المهلة، أو تجاوزها</td></tr>
+    <tr><td><code>FieldVisit</code></td><td>جدولة زيارة أو تغيّر حالتها</td></tr>
+    <tr><td><code>HandoverPending</code></td><td>تسليم وردية ينتظر الاستلام أو الاعتماد</td></tr>
+    <tr><td><code>RegistrationPending</code></td><td>تسجيل مستفيد خارجي ينتظر الموافقة</td></tr>
+    <tr><td><code>KbApprovalPending</code></td><td>مقالة تنتظر الاعتماد</td></tr>
+    <tr><td><code>TicketClosed</code></td><td>إغلاق البلاغ</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section class="page-break">
+<h2>8. نموذج البيانات</h2>
+<p>قاعدة البيانات فيها 27 جدولاً للنظام، إضافة لجداول Identity وجداول Hangfire.</p>
+<table>
+  <thead><tr><th style="width:22%">المجموعة</th><th>الجداول</th></tr></thead>
+  <tbody>
+    <tr><td>الهوية</td><td>المستخدمون والأدوار (Identity)، <code>RefreshTokens</code></td></tr>
+    <tr><td>المرجعية</td><td><code>Organizations</code>، <code>Departments</code>، <code>Priorities</code>، <code>Categories</code>، <code>TicketStatuses</code>، <code>EscalationReasons</code>، <code>SystemSettings</code>، <code>Templates</code></td></tr>
+    <tr><td>البلاغات</td><td><code>Tickets</code>، <code>TicketUpdates</code>، <code>TicketAttachments</code>، <code>Escalations</code>، <code>FieldVisits</code>، <code>SlaEvents</code>، <code>TicketRatings</code></td></tr>
+    <tr><td>المعرفة والذكاء</td><td><code>KbArticles</code>، <code>KbArticleVotes</code>، <code>AiSuggestions</code>، <code>TextEmbeddings</code></td></tr>
+    <tr><td>الورديات</td><td><code>Shifts</code>، <code>ShiftAssignments</code>، <code>ShiftHandovers</code>، <code>HandoverItems</code></td></tr>
+    <tr><td>المتابعة</td><td><code>Notifications</code>، <code>AuditLogs</code></td></tr>
+  </tbody>
+</table>
+<h3>القيم الثابتة (Enums)</h3>
+<table>
+  <thead><tr><th style="width:24%">النوع</th><th>القيم</th></tr></thead>
+  <tbody>
+    <tr><td>نوع المستخدم</td><td><code>Internal</code> · <code>External</code></td></tr>
+    <tr><td>حالة المستخدم</td><td><code>Pending</code> · <code>Active</code> · <code>Suspended</code> · <code>Rejected</code></td></tr>
+    <tr><td>قناة البلاغ</td><td><code>Portal</code> · <code>Phone</code></td></tr>
+    <tr><td>حالة البلاغ</td><td><code>New</code> · <code>InProgress</code> · <code>Transferred</code> · <code>FieldVisit</code> · <code>PendingRequester</code> · <code>AwaitingConfirmation</code> · <code>Closed</code> · <code>Cancelled</code></td></tr>
+    <tr><td>حالة الزيارة</td><td><code>Scheduled</code> · <code>OnTheWay</code> · <code>InProgress</code> · <code>Completed</code> · <code>Cancelled</code></td></tr>
+    <tr><td>حالة المقالة</td><td><code>Draft</code> · <code>PendingApproval</code> · <code>Published</code> · <code>Archived</code></td></tr>
+    <tr><td>نوع القالب</td><td><code>ProblemDescription</code> · <code>Escalation</code> · <code>Closure</code> · <code>Reply</code></td></tr>
+    <tr><td>حالة التسليم</td><td><code>Draft</code> · <code>Submitted</code> · <code>Received</code> · <code>Approved</code></td></tr>
+  </tbody>
+</table>
+
+<h2>9. الإعدادات</h2>
+<h3>إعدادات النظام (تُعدَّل من <code>/api/admin/settings</code>)</h3>
+<table>
+  <thead><tr><th style="width:34%">المفتاح</th><th style="width:14%">الافتراضي</th><th>المعنى</th></tr></thead>
+  <tbody>
+    <tr><td><code>Sla.Tier1MaxMinutes</code></td><td>15</td><td>أقصى زمن محاولة بالمستوى الأول قبل التصعيد (دقائق)</td></tr>
+    <tr><td><code>Sla.WarningPercent</code></td><td>75</td><td>نسبة الزمن المستهلك التي يُرسل عندها تنبيه مبكر</td></tr>
+    <tr><td><code>Tickets.AutoCloseAfterDays</code></td><td>3</td><td>الإغلاق التلقائي إذا ما أكد المستفيد خلال هذه المدة (أيام)</td></tr>
+    <tr><td><code>Tickets.StaleAfterMinutes</code></td><td>120</td><td>البلاغ المفتوح بلا تحديث بعد هذه المدة يُعدّ متروكاً</td></tr>
+    <tr><td><code>Shifts.StandbyCallMinutes</code></td><td>30</td><td>زمن استدعاء احتياطي الوردية (دقائق)</td></tr>
+    <tr><td><code>System.TimeZone</code></td><td>Asia/Baghdad</td><td>المنطقة الزمنية للورديات والتقارير</td></tr>
+    <tr><td><code>Kpi.PortalSharePercentTarget</code></td><td>100</td><td>المستهدف: نسبة البلاغات المسجّلة عبر البوابة (%)</td></tr>
+    <tr><td><code>Kpi.CompliancePercentTarget</code></td><td>90</td><td>المستهدف: الالتزام بأزمنة الرد والحل (%)</td></tr>
+    <tr><td><code>Kpi.FcrPercentTarget</code></td><td>60</td><td>المستهدف: الحل من أول تعامل (%)</td></tr>
+    <tr><td><code>Kpi.SatisfactionTarget</code></td><td>4</td><td>المستهدف: متوسط الرضا من 5</td></tr>
+  </tbody>
+</table>
+<p class="hint">ملاحظة: الـ README يذكر أن مستهدف حصة البوابة 70%، بينما القيمة الافتراضية بالكود 100%. يُستحسن توحيدهما.</p>
+
+<h3>إعدادات التشغيل (appsettings أو متغيرات البيئة)</h3>
+<table>
+  <thead><tr><th style="width:34%">المفتاح</th><th>الاستخدام</th></tr></thead>
+  <tbody>
+    <tr><td><code>ConnectionStrings__Default</code></td><td>اتصال SQL Server</td></tr>
+    <tr><td><code>Jwt__SigningKey</code></td><td>مفتاح توقيع التوكن، 32 حرفاً على الأقل</td></tr>
+    <tr><td><code>Seed__AdminPassword</code></td><td>كلمة مرور أول مدير نظام، تُستخدم مرة واحدة</td></tr>
+    <tr><td><code>Seed__SampleData</code></td><td>البيانات التجريبية، ممنوعة خارج Development و Staging</td></tr>
+    <tr><td><code>Cors__AllowedOrigins__0</code></td><td>عنوان الواجهة الأمامية المسموح</td></tr>
+    <tr><td><code>Database__MigrateOnStartup</code></td><td>تطبيق الترحيل عند التشغيل، ومطفأ افتراضياً خارج التطوير</td></tr>
+    <tr><td><code>Jobs__Enabled</code></td><td>تشغيل المهام الخلفية (Hangfire)</td></tr>
+    <tr><td><code>Ai__ModelPath</code></td><td>مسار نموذج الذكاء المحلي</td></tr>
+    <tr><td><code>Attachments__MaxFileSizeMb</code></td><td>حجم المرفق الأقصى، والافتراضي 10</td></tr>
+    <tr><td><code>Storage__RootPath</code></td><td>مجلد حفظ المرفقات</td></tr>
+    <tr><td><code>RateLimiting__*</code></td><td>حدود الطلبات</td></tr>
+    <tr><td><code>Reports__FontFiles</code></td><td>خطوط التقرير الشهري PDF</td></tr>
+    <tr><td><code>Backup__*</code></td><td>النسخ الاحتياطي الليلي الاختياري</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section>
+<h2>10. الأمان والجودة</h2>
+<div class="grid2">
+  <div class="card c-navy"><h4>الأمان</h4><ul>
+    <li>Security headers على كل رد، وبدون إظهار نوع السيرفر</li>
+    <li>حد طلبات لكل مستخدم (600 بالدقيقة) وحد خاص لنقاط الدخول</li>
+    <li>المستفيد يرى بلاغاته فقط، وأي بلاغ آخر يرجع "غير موجود"</li>
+    <li>التطبيق يرفض التشغيل بالإنتاج بإعدادات التطوير أو بيانات تجريبية</li>
+    <li>فحص نوع وحجم المرفقات</li>
+    <li>سجل تدقيق لا يسجّل الأسرار</li>
+  </ul></div>
+  <div class="card c-teal"><h4>الاختبارات</h4><ul>
+    <li><b>اختبارات الوحدة (95):</b> انتقالات البلاغ، الـ SLA، الورديات، الملفات، الـ tokens، النصوص العربية، الذكاء</li>
+    <li><b>اختبارات التكامل (13 ملف):</b> الدخول، الصلاحيات، البلاغات، التصعيد، الزيارات، الورديات، المعرفة، التقارير، الـ SLA، الأمان</li>
+    <li>حماية تمنع الاختبارات من لمس أي قاعدة غير <code>ServiceDesk_Tests</code></li>
+  </ul></div>
+</div>
+
+<h2>11. النشر والتشغيل</h2>
+<table>
+  <thead><tr><th style="width:22%">البيئة</th><th style="width:22%">البيانات التجريبية</th><th>ملاحظات</th></tr></thead>
+  <tbody>
+    <tr><td>Development</td><td><span class="badge ok">مفعّلة</span></td><td>الترحيل والتعبئة تلقائياً عند التشغيل، وScalar وHangfire dashboard متاحان محلياً</td></tr>
+    <tr><td>Staging</td><td><span class="badge ok">مفعّلة</span></td><td>حزمة IIS عبر <code>publish-staging.ps1</code>، والأسرار تتولّد مرة واحدة</td></tr>
+    <tr><td>Production</td><td><span class="badge bad">ممنوعة</span></td><td>IIS + SQL Server، والأسرار من متغيرات البيئة، والترحيل خطوة نشر عبر <code>migrations.sql</code></td></tr>
+  </tbody>
+</table>
+<p>سكربت <code>deploy/publish.ps1</code> يشغّل الاختبارات وينشر الـ API ويولّد ملف الترحيل. التفاصيل الكاملة في <code>deploy/README.md</code>.</p>
+
+<div style="break-inside: avoid;">
+<h2>12. الفجوات والتوصيات</h2>
+<table>
+  <thead><tr><th style="width:5%">#</th><th style="width:30%">الفجوة</th><th style="width:13%">الأهمية</th><th>التوصية</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>لا توجد واجهة أمامية</td><td><span class="badge bad">عالية</span></td><td>بناء الواجهة على الـ API الحالي: بوابة المستفيد، لوحة الفني، لوحة الإدارة</td></tr>
+    <tr><td>2</td><td>لا يوجد أي commit بـ Git</td><td><span class="badge bad">عالية</span></td><td>عمل commit أول فوراً لحماية العمل</td></tr>
+    <tr><td>3</td><td><code>dotnet test</code> لا يكتشف الاختبارات</td><td><span class="badge warn">متوسطة</span></td><td>ضبط مشغّل xUnit v3 مع Microsoft.Testing.Platform حتى يعمل الأمر وسكربت النشر</td></tr>
+    <tr><td>4</td><td>اختبارات التكامل لم تُشغَّل بهذا التقرير</td><td><span class="badge warn">متوسطة</span></td><td>تشغيلها على <code>ServiceDesk_Tests</code> قبل أي نشر</td></tr>
+    <tr><td>5</td><td>مثال التسجيل في ملف <code>.http</code> يستخدم <code>organizationId: 1</code></td><td><span class="badge info">منخفضة</span></td><td>تغييره إلى Guid جهة فعلية</td></tr>
+    <tr><td>6</td><td>لا يوجد حذف للبيانات المرجعية</td><td><span class="badge info">مقصود</span></td><td>الإيقاف بـ <code>isActive = false</code> كافٍ ويحفظ الربط مع البلاغات</td></tr>
+<tr><td>7</td><td>مستهدف حصة البوابة: 70% بالـ README و100% بالكود</td><td><span class="badge info">منخفضة</span></td><td>توحيد القيمة حسب ما تعتمده الإدارة</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<div class="footer">تقرير حالة ServiceDesk API · 20 أكتوبر 2026</div>
+</body>
+</html>

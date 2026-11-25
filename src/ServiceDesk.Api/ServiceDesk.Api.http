@@ -1,0 +1,90 @@
+@host = http://localhost:5192
+
+### Login (username or email)
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "login": "admin", "password": "Admin@12345" }
+
+### Current user
+GET {{host}}/api/auth/me
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Refresh
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{login.response.body.$.refreshToken}}" }
+
+### Priorities
+GET {{host}}/api/priorities
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Organizations (public, for the registration form)
+GET {{host}}/api/organizations
+
+### Register external requester
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{ "fullName": "مستفيد تجريبي", "userName": "ext.user", "email": "ext@example.com", "phoneNumber": "0770000000", "organizationId": 1, "password": "Passw0rd!" }
+
+### Pending registrations (manager)
+GET {{host}}/api/admin/registrations?status=Pending
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ---------- Tickets: requester portal ----------
+### New ticket (the four questions)
+# @name newTicket
+POST {{host}}/api/me/tickets
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "description": "الطابعة لا تطبع وتظهر رسالة خطأ على شاشتها.", "affectedItem": "طابعة", "location": "الطابق الثاني — قسم المالية", "isRecurring": true, "errorCode": "E-42", "whatChanged": "نقل الجهاز" }
+
+### My tickets / summary / detail
+GET {{host}}/api/me/tickets?state=open
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+###
+GET {{host}}/api/me/tickets/{{newTicket.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ---------- Tickets: support team ----------
+### Board (view: all | p1 | breached | transferred | awaiting | mine | unassigned | closed)
+GET {{host}}/api/tickets?view=all
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+###
+GET {{host}}/api/tickets/counts
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Take
+POST {{host}}/api/tickets/{{newTicket.response.body.$.id}}/take
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### Reply to requester
+POST {{host}}/api/tickets/{{newTicket.response.body.$.id}}/updates
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "body": "جرّبنا إعادة تشغيل خدمة الطباعة عن بُعد.", "visibleToRequester": true }
+
+### Resolve (waits for requester confirmation)
+POST {{host}}/api/tickets/{{newTicket.response.body.$.id}}/resolve
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "resolutionSummary": "إعادة تعيين الطابعة وتحديث التعريف." }
+
+### Requester confirms and rates
+POST {{host}}/api/me/tickets/{{newTicket.response.body.$.id}}/confirm
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "score": 5, "comment": "شكراً" }
+
+### Notifications
+GET {{host}}/api/notifications?unreadOnly=true
+Authorization: Bearer {{login.response.body.$.accessToken}}
