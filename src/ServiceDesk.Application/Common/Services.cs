@@ -61,6 +61,9 @@ public interface INotifier
 {
     void Notify(Guid userId, NotificationType type, string message, Guid? ticketId = null);
     void Notify(IEnumerable<Guid> userIds, NotificationType type, string message, Guid? ticketId = null);
+
+    /// <summary>A receipt for the user's own action (e.g. "your ticket was registered as #…"): sent even to the actor.</summary>
+    void Receipt(Guid userId, NotificationType type, string message, Guid? ticketId = null);
 }
 
 public class Notifier(IAppDbContext db, ICurrentUser currentUser) : INotifier
@@ -76,4 +79,7 @@ public class Notifier(IAppDbContext db, ICurrentUser currentUser) : INotifier
     {
         foreach (var id in userIds.Distinct()) Notify(id, type, message, ticketId);
     }
+
+    public void Receipt(Guid userId, NotificationType type, string message, Guid? ticketId = null) =>
+        db.Notifications.Add(new Notification { UserId = userId, Type = type, Message = NotificationText.Fit(message), TicketId = ticketId });
 }

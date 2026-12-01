@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using ServiceDesk.Application.Common;
 using ServiceDesk.Application.Features.Auth;
 using ServiceDesk.Application.Features.Escalations;
@@ -29,9 +29,16 @@ public class TicketQueryService(
     IEscalationService escalations,
     IFieldVisitService fieldVisits,
     IDataScope scope,
+    ServiceDesk.Application.Features.SlaExtensions.ISlaExtensionService extensions,
+    IHiddenAccounts hidden,
     TimeProvider clock) : ITicketQueryService
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>The general manager's id for this viewer (his name reads «الإدارة»); set by each read.</summary>
+    private Guid _mask;
+
+    private string Name(Guid id, string name) => id == _mask ? HiddenAccounts.Label : name;
 
     // =====================================================================
     // Support team
@@ -40,6 +47,7 @@ public class TicketQueryService(
     public async Task<PagedResult<TicketListItem>> GetBoardAsync(TicketBoardQuery q, CancellationToken ct)
     {
         var query = ApplyView(scope.Tickets(db.Tickets.AsNoTracking()), q.View);
+        var mask = _mask = await hidden.MaskAsync(ct);
 
         if (!string.IsNullOrWhiteSpace(q.Status)) query = query.Where(t => t.Status.Code == q.Status);
         if (q.PriorityId is not null) query = query.Where(t => t.PriorityId == q.PriorityId);
@@ -52,27 +60,37 @@ public class TicketQueryService(
             // The number matches from its first digits ("104" finds #10482); the rest anywhere in the ticket's details.
             query = query.Where(t => t.TicketNumber.StartsWith(s)
                 || t.Title.Contains(s) || t.Description.Contains(s)
-                || t.Requester.FullName.Contains(s) || t.Requester.UserName!.Contains(s)
+                || (t.RequesterId != mask && (t.Requester.FullName.Contains(s) || t.Requester.UserName!.Contains(s)))
                 || (t.ContactPhone != null && t.ContactPhone.Contains(s))
                 || (t.Location != null && t.Location.Contains(s))
                 || (t.ResolutionSummary != null && t.ResolutionSummary.Contains(s))
                 || (t.Category != null && t.Category.Name.Contains(s))
                 || (t.AssignedUnit != null && t.AssignedUnit.Name.Contains(s))
-                || (t.Owner != null && t.Owner.FullName.Contains(s))
-                || (t.Assignee != null && t.Assignee.FullName.Contains(s)));
+                || (t.Owner != null && t.OwnerId != mask && t.Owner.FullName.Contains(s))
+                || (t.Assignee != null && t.AssigneeId != mask && t.Assignee.FullName.Contains(s)));
         }
 
         // Ordered by urgency, then by the time left to resolve — "not by who shouts loudest".
         // Paused tickets sort after running ones of the same priority. A search puts number matches first.
         var ordered = string.IsNullOrEmpty(s)
-            ? query.OrderBy(t => t.Status.IsClosed)
-            : query.OrderBy(t => !t.TicketNumber.StartsWith(s)).ThenBy(t => t.Status.IsClosed);
-        var page = await ordered
+            ? query.OrderBy(t => t.ClosedAt != null)
+            : query.OrderBy(t => !t.TicketNumber.StartsWith(s)).ThenBy(t => t.ClosedAt != null);
+        // Two steps: sort and page on the ids alone (a narrow sort, whatever the number of tickets in scope), then load
+        // the wide rows of that one page only. Sorting the full rows asked SQL Server for a memory grant that grows
+        // with every open ticket and timed out unit-scoped boards at a few thousand tickets.
+        var (pageNo, pageSize) = PagingExtensions.Normalize(q.Page, q.PageSize);
+        var total = await query.CountAsync(ct);
+        var ids = await ordered
             .ThenBy(t => t.Priority.Level)
             .ThenBy(t => t.SlaPausedAt != null)
             .ThenBy(t => t.ResolutionDueAt)
-            .Select(ListRow)
-            .ToPagedAsync(q.Page, q.PageSize, ct);
+            .ThenBy(t => t.Id)
+            .Select(t => t.Id)
+            .Skip((pageNo - 1) * pageSize).Take(pageSize)
+            .ToListAsync(ct);
+        var rows = ids.Count == 0 ? new List<ListRowData>() : await db.Tickets.AsNoTracking().Where(t => ids.Contains(t.Id)).Select(ListRow).ToListAsync(ct);
+        var position = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var page = new PagedResult<ListRowData>(rows.OrderBy(r => position[r.Id]).ToList(), pageNo, pageSize, total);
 
         var titles = await RoleTitlesAsync(page.Items.SelectMany(r => new[] { r.OwnerId, r.AssigneeId }), ct);
         var now = Now;
@@ -82,24 +100,38 @@ public class TicketQueryService(
 
     public async Task<BoardCounts> GetBoardCountsAsync(CancellationToken ct)
     {
-        var open = scope.Tickets(db.Tickets.AsNoTracking());
-        return new BoardCounts(
-            await ApplyView(open, "all").CountAsync(ct),
-            await ApplyView(open, "p1").CountAsync(ct),
-            await ApplyView(open, "breached").CountAsync(ct),
-            await ApplyView(open, "transferred").CountAsync(ct),
-            await ApplyView(open, "awaiting").CountAsync(ct),
-            await ApplyView(open, "mine").CountAsync(ct),
-            await ApplyView(open, "unassigned").CountAsync(ct));
+        // One pass over the open tickets in scope (was seven queries, each repeating the scope filter).
+        // The conditions mirror ApplyView.
+        var now = Now;
+        var userId = me.UserId;
+        var c = await ApplyView(scope.Tickets(db.Tickets.AsNoTracking()), "all")
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                All = g.Count(),
+                P1 = g.Count(t => t.Priority.Level == 1),
+                Breached = g.Count(t => t.ResponseBreached || t.ResolutionBreached
+                    || (t.SlaPausedAt == null && t.ResolvedAt == null && t.ResolutionDueAt < now)
+                    || (t.SlaPausedAt == null && t.FirstRespondedAt == null && t.FirstResponseDueAt < now)),
+                Transferred = g.Count(t => t.Status.Code == S.Transferred || t.Status.Code == S.FieldVisit
+                    || (t.AssigneeId != null && t.AssigneeId != t.OwnerId)),
+                Awaiting = g.Count(t => t.Status.Code == S.AwaitingConfirmation),
+                Mine = g.Count(t => t.OwnerId == userId || t.AssigneeId == userId),
+                Unassigned = g.Count(t => t.OwnerId == null || t.AssigneeId == null),
+            })
+            .FirstOrDefaultAsync(ct);
+        return c is null
+            ? new BoardCounts(0, 0, 0, 0, 0, 0, 0)
+            : new BoardCounts(c.All, c.P1, c.Breached, c.Transferred, c.Awaiting, c.Mine, c.Unassigned);
     }
 
     private IQueryable<Ticket> ApplyView(IQueryable<Ticket> q, string? view)
     {
         var now = Now;
         var userId = me.UserId;
-        if (view == "closed") return q.Where(t => t.Status.IsClosed);
+        if (view == "closed") return q.Where(t => t.ClosedAt != null);
 
-        q = q.Where(t => !t.Status.IsClosed);
+        q = q.Where(t => t.ClosedAt == null);
         return view switch
         {
             "p1" => q.Where(t => t.Priority.Level == 1),
@@ -128,6 +160,7 @@ public class TicketQueryService(
             ?? throw new NotFoundException("التذكرة", id);
         if (!await scope.CanSeeTicketAsync(id, ct)) throw new NotFoundException("التذكرة", id);
 
+        _mask = await hidden.MaskAsync(ct);
         var updates = await LoadUpdatesAsync(id, visibleOnly: false, ct);
         var attachments = await LoadAttachmentsAsync(id, visibleOnly: false, ct);
         var titles = await RoleTitlesAsync(
@@ -157,6 +190,7 @@ public class TicketQueryService(
             await escalations.GetForTicketAsync(id, ct),
             await fieldVisits.GetForTicketAsync(id, ct))
         {
+            Extension = await extensions.ForTicketAsync(id, ct),
             CommonIssue = t.CommonIssue is not { } i
                 ? null
                 : new ServiceDesk.Application.Features.Lookups.CommonIssueDto(i.Id, i.Title, i.Group,
@@ -227,6 +261,7 @@ public class TicketQueryService(
             .FirstOrDefaultAsync(x => x.Id == id && x.RequesterId == userId, ct)
             ?? throw new NotFoundException("التذكرة", id);
 
+        _mask = await hidden.MaskAsync(ct);
         var updates = await LoadUpdatesAsync(id, visibleOnly: true, ct);
         var attachments = await LoadAttachmentsAsync(id, visibleOnly: true, ct);
         var titles = await RoleTitlesAsync(updates.Select(u => u.AuthorId).Append(t.OwnerId)
@@ -290,7 +325,9 @@ public class TicketQueryService(
             .Where(ur => ids.Contains(ur.UserId))
             .Select(ur => new { ur.UserId, ur.Role.DisplayName, ur.Role.Id })
             .ToListAsync(ct);
-        return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Id).First().DisplayName);
+        // The general manager's role is never shown: «الإدارة» instead.
+        return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key,
+            g => g.Key == _mask ? HiddenAccounts.Label : g.OrderBy(r => r.Id).First().DisplayName);
     }
 
     private sealed record ListRowData(
@@ -315,7 +352,7 @@ public class TicketQueryService(
         t.FirstResponseDueAt, t.ResolutionDueAt, t.FirstRespondedAt, t.ResolvedAt, t.ClosedAt, t.SlaPausedAt,
         t.ResponseBreached, t.ResolutionBreached);
 
-    private static TicketListItem ToListItem(ListRowData r, Dictionary<Guid, string> titles, DateTime now)
+    private TicketListItem ToListItem(ListRowData r, Dictionary<Guid, string> titles, DateTime now)
     {
         var sla = TicketSla.Snapshot(new Ticket
         {
@@ -326,15 +363,15 @@ public class TicketQueryService(
 
         return new TicketListItem(
             r.Id, r.TicketNumber, r.Title,
-            new UserRef(r.RequesterId, r.RequesterName, null), r.RequesterUnit, r.Category,
+            new UserRef(r.RequesterId, Name(r.RequesterId, r.RequesterName), null), r.RequesterId == _mask ? null : r.RequesterUnit, r.Category,
             ToPriorityRef(r.Priority), ToStatusRef(r.Status),
-            r.OwnerId is { } o ? new UserRef(o, r.OwnerName!, titles.GetValueOrDefault(o)) : null,
-            r.AssigneeId is { } a ? new UserRef(a, r.AssigneeName!, titles.GetValueOrDefault(a)) : null,
+            r.OwnerId is { } o ? new UserRef(o, Name(o, r.OwnerName!), titles.GetValueOrDefault(o)) : null,
+            r.AssigneeId is { } a ? new UserRef(a, Name(a, r.AssigneeName!), titles.GetValueOrDefault(a)) : null,
             r.UnitId is { } d ? new NamedRef(d, r.UnitName!) : null,
             r.CurrentTier, r.Channel, r.CreatedAt, r.LastActivityAt, ToSla(sla));
     }
 
-    private static TicketUpdateDto ToUpdateDto(TicketUpdate u, Guid requesterId, Dictionary<Guid, string> titles,
+    private TicketUpdateDto ToUpdateDto(TicketUpdate u, Guid requesterId, Dictionary<Guid, string> titles,
         ILookup<Guid, TicketAttachment> attachments) => new(
         u.Id, u.UpdateType, u.Body, ToUserRef(u.Author, titles), u.AuthorId == requesterId,
         u.OldStatus?.Name, u.NewStatus?.Name,
@@ -349,12 +386,12 @@ public class TicketQueryService(
             ? new UserRef(requesterId, "أنت", null)
             : new UserRef(Guid.Empty, titles.GetValueOrDefault(a.UploadedById) ?? "فريق الدعم", null));
 
-    private static AttachmentDto ToAttachmentDto(TicketAttachment a, Dictionary<Guid, string> titles) => new(
+    private AttachmentDto ToAttachmentDto(TicketAttachment a, Dictionary<Guid, string> titles) => new(
         a.Id, a.FileName, a.MimeType, a.SizeBytes, a.CreatedAt,
-        new UserRef(a.UploadedById, a.UploadedBy.FullName, titles.GetValueOrDefault(a.UploadedById)));
+        new UserRef(a.UploadedById, Name(a.UploadedById, a.UploadedBy.FullName), titles.GetValueOrDefault(a.UploadedById)));
 
-    private static UserRef? ToUserRef(AppUser? u, Dictionary<Guid, string> titles) =>
-        u is null ? null : new UserRef(u.Id, u.FullName, titles.GetValueOrDefault(u.Id));
+    private UserRef? ToUserRef(AppUser? u, Dictionary<Guid, string> titles) =>
+        u is null ? null : new UserRef(u.Id, Name(u.Id, u.FullName), titles.GetValueOrDefault(u.Id));
 
     private static PriorityRef ToPriorityRef(Priority p) => new(p.Id, p.Code, p.Name, p.Level);
     private static StatusRef ToStatusRef(TicketStatus s) => new(s.Id, s.Code, s.Name, s.IsClosed);

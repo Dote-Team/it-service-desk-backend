@@ -60,6 +60,9 @@ public class DbSeeder(
         await SeedSuperAdminAsync();
         await SeedGeneralManagerAsync();
         if (_options.SampleData) await SeedKbArticlesAsync(ct);
+        // Also where the sample articles were seeded before levels existed (matched by title; set levels stay).
+        await FillTypicalLevelsAsync(db.KbArticles, KbSampleArticles.TypicalLevels, a => a.Title, (a, p) => a.PriorityId = p,
+            a => a.PriorityId == null, ct);
     }
 
     /// <summary>
@@ -181,18 +184,15 @@ public class DbSeeder(
 
     private async Task SeedPrioritiesAsync(CancellationToken ct)
     {
-        // "الأولويات والأزمنة الملزمة" of the approved proposal, on the 24/7 clock it specifies ("الوقت يُحسب 24/7").
-        // The proposal calls them proposed values to review after go-live: admins edit them via PUT /api/priorities/{id}.
+        // Owner's decision: every level is resolved within 15 minutes (fixed), and answered within the same 15 minutes.
+        // The level still orders the board and decides who is alerted (P1 tells the manager). Admins can edit them via
+        // PUT /api/priorities/{id}.
         Priority[] priorities =
         [
-            // حرج: توقف قسم كامل أو خطر أمني — رد خلال 15 دقيقة مع تنبيه المدير، حل خلال 4 ساعات
-            new() { Code = "P1", Name = "حرج", Level = 1, FirstResponseMinutes = 15, ResolutionMinutes = 4 * 60, NotifyManager = true },
-            // عالٍ: موظف متوقف عن العمل بلا بديل — رد خلال 30 دقيقة، حل خلال 8 ساعات
-            new() { Code = "P2", Name = "عالٍ", Level = 2, FirstResponseMinutes = 30, ResolutionMinutes = 8 * 60 },
-            // متوسط: توجد طريقة بديلة مؤقتة — رد خلال ساعتين، حل خلال 3 أيام
-            new() { Code = "P3", Name = "متوسط", Level = 3, FirstResponseMinutes = 2 * 60, ResolutionMinutes = 3 * 24 * 60 },
-            // منخفض: طلبات وملاحظات — رد في يوم العمل التالي (24 ساعة)، حل خلال 5 أيام
-            new() { Code = "P4", Name = "منخفض", Level = 4, FirstResponseMinutes = 24 * 60, ResolutionMinutes = 5 * 24 * 60 },
+            new() { Code = "P1", Name = "حرج", Level = 1, FirstResponseMinutes = 15, ResolutionMinutes = 15, NotifyManager = true },
+            new() { Code = "P2", Name = "عالٍ", Level = 2, FirstResponseMinutes = 15, ResolutionMinutes = 15 },
+            new() { Code = "P3", Name = "متوسط", Level = 3, FirstResponseMinutes = 15, ResolutionMinutes = 15 },
+            new() { Code = "P4", Name = "منخفض", Level = 4, FirstResponseMinutes = 15, ResolutionMinutes = 15 },
         ];
         var existing = await db.Priorities.Select(p => p.Code).ToListAsync(ct);
         db.Priorities.AddRange(priorities.Where(p => !existing.Contains(p.Code)));
@@ -225,6 +225,7 @@ public class DbSeeder(
             new() { Key = SettingKeys.IntakeUnitId, Value = "", Description = "الوحدة التي يصلها كل بلاغ جديد أولاً (التقني) ومنها يُوجَّه لباقي الوحدات" },
             new() { Key = SettingKeys.PickupViolationMinutes, Value = "15", Description = "مهلة استلام التذكرة الجديدة قبل تسجيل مخالفة على المتاحين في الوردية (دقائق)" },
             new() { Key = SettingKeys.PickupViolationMinShift, Value = "3", Description = "تُطبّق مخالفة الاستلام إذا كان في وردية الوحدة هذا العدد أو أكثر" },
+            new() { Key = SettingKeys.ActivityRetentionDays, Value = "365", Description = "مدة الاحتفاظ بسجل النشاط بالأيام" },
             new() { Key = SettingKeys.PortalShareTarget, Value = "100", Description = "المستهدف: البلاغات المسجّلة عبر النظام (يسجّلها المستفيد بنفسه من البوابة) (%)" },
             new() { Key = SettingKeys.ComplianceTarget, Value = "90", Description = "المستهدف: الالتزام بأزمنة الرد والحل (%)" },
             new() { Key = SettingKeys.FcrTarget, Value = "60", Description = "المستهدف: الحل من أول تعامل FCR (%)" },
@@ -288,6 +289,25 @@ public class DbSeeder(
             db.CommonIssues.Add(issue);
         }
         await db.SaveChangesAsync(ct);
+        await FillTypicalLevelsAsync(db.CommonIssues, CommonIssueSeeds.TypicalLevels, i => i.Title, (i, p) => i.PriorityId = p,
+            i => i.PriorityId == null, ct);
+    }
+
+    /// <summary>"المستوى المعتاد" of the seeded problems, by title, only where none is set (an admin's choice stays).</summary>
+    private async Task FillTypicalLevelsAsync<T>(DbSet<T> set, IReadOnlyDictionary<string, string> levels, Func<T, string> title,
+        Action<T, Guid> assign, System.Linq.Expressions.Expression<Func<T, bool>> unset, CancellationToken ct) where T : class
+    {
+        var priorities = await db.Priorities.ToDictionaryAsync(p => p.Code, p => p.Id, ct);
+        var changed = false;
+        foreach (var item in await set.Where(unset).ToListAsync(ct))
+        {
+            if (levels.TryGetValue(title(item), out var code) && priorities.TryGetValue(code, out var id))
+            {
+                assign(item, id);
+                changed = true;
+            }
+        }
+        if (changed) await db.SaveChangesAsync(ct);
     }
 
     private async Task SeedTemplatesAsync(CancellationToken ct)

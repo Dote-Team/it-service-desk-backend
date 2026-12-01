@@ -85,6 +85,7 @@ public class QuestPdfReportRenderer : IReportRenderer
             col.Spacing(16);
             Section(col, "المؤشرات مقابل المستهدفات", c => KpiTable(c, r));
             Section(col, "ملخص الفترة", c => TotalsTable(c, r));
+            Section(col, "الالتزام بوقت الحل", c => SlaTable(c, r));
             Section(col, "حسب الأولوية", c => PriorityTable(c, r));
             Section(col, "أكثر المشاكل تكراراً", c => IssuesTable(c, r));
             if (r.Technicians.Count > 0) Section(col, "أداء الفنيين (مالك التذكرة)", c => TechniciansTable(c, r));
@@ -134,6 +135,16 @@ public class QuestPdfReportRenderer : IReportRenderer
         Cell(t).Text(N(r.Totals.Cancelled));
         Cell(t).Text(N(r.Totals.OpenNow));
         Cell(t).Text($"{N(r.Channels.Portal)} / {N(r.Channels.Phone)}");
+    });
+
+    /// <summary>Resolved tickets by how they met the time: within the set time, within an extended time, or late.</summary>
+    private static void SlaTable(IContainer c, KpiReport r) => c.Table(t =>
+    {
+        t.ColumnsDefinition(cd => { for (var i = 0; i < 3; i++) cd.RelativeColumn(); });
+        HeaderRow(t, "ضمن الوقت المحدد", "ضمن الوقت الممدد", "متأخرة");
+        Cell(t).Text(N(r.Sla.OnTime)).FontColor(Good);
+        Cell(t).Text(N(r.Sla.WithinExtension));
+        Cell(t).Text(N(r.Sla.Late)).FontColor(r.Sla.Late > 0 ? Bad : Muted);
     });
 
     private static void PriorityTable(IContainer c, KpiReport r) => c.Table(t =>

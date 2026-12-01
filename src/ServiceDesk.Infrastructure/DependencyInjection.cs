@@ -41,9 +41,8 @@ public static class DependencyInjection
                 o.Password.RequireLowercase = true;
                 o.Password.RequireUppercase = true;
                 o.Password.RequireNonAlphanumeric = false;
-                o.Lockout.AllowedForNewUsers = true;
-                o.Lockout.MaxFailedAccessAttempts = 5;
-                o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+                // No account lockout (owner's decision): wrong passwords never lock an account.
+                o.Lockout.AllowedForNewUsers = false;
             })
             .AddRoles<AppRole>()
             .AddEntityFrameworkStores<AppDbContext>()
@@ -67,6 +66,7 @@ public static class DependencyInjection
         services.AddSingleton<QuestPdfReportRenderer>();
         services.AddSingleton<IReportRenderer>(sp => sp.GetRequiredService<QuestPdfReportRenderer>());
         services.AddSingleton<ITextEmbedder>(TextEmbedderFactory.Create);
+        services.AddSingleton<ITextReranker>(TextRerankerFactory.Create);
         services.AddHostedService<AiWarmup>();
         services.AddHostedService<TicketAnalysisWorker>();
 

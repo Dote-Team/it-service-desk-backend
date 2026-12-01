@@ -38,8 +38,16 @@ dotnet ef migrations add <Name> -p src/ServiceDesk.Infrastructure -s src/Service
 ```
 
 ## Smart features (proposal slide 10) — "الذكاء يقترح ولا يقرر"
-Everything runs on the company server: a local multilingual model (multilingual-e5-small, ONNX, MIT) installed with
-`tools/download-ai-model.ps1` and configured by `Ai:ModelPath`. Without it the system uses a statistical fallback and logs a warning.
+Everything runs on the company server: a local multilingual embedding model (multilingual-e5-small, ONNX, MIT) configured by
+`Ai:ModelPath`, plus a reranker (bge-reranker-v2-m3, ONNX, Apache-2.0) configured by `Ai:RerankerPath`.
+Without them the system uses a statistical fallback and logs a warning.
+
+The models are **not in git** (too large for GitHub). After cloning, download them once (pinned revisions, SHA-256 verified);
+they land in `src/ServiceDesk.Api/App_Data/models/`, which is the development default:
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\download-ai-model.ps1           # ~118 MB
+powershell -ExecutionPolicy Bypass -File tools\download-reranker.ps1 -Model large # ~571 MB
+```
 
 | Endpoint | Who | What |
 |---|---|---|
@@ -144,21 +152,6 @@ KPI definitions (one implementation shared by dashboard, report and PDF):
 PDF fonts: QuestPDF needs font files registered explicitly. Defaults to Windows Tahoma (`Reports:FontFiles`);
 on Linux set it to an Arabic font such as Noto Naskh Arabic. QuestPDF's Community license is free for organizations
 under USD 1M annual revenue, non-profits and individuals; otherwise a commercial license is required.
-
-## Smart features (proposal slide 10) — "الذكاء يقترح ولا يقرر"
-Everything runs on the company server: a local multilingual model (multilingual-e5-small, ONNX, MIT) installed with
-`tools/download-ai-model.ps1` and configured by `Ai:ModelPath`. Without it the system uses a statistical fallback and logs a warning.
-
-| Endpoint | Who | What |
-|---|---|---|
-| `GET /api/tickets/{id}/suggestions` | Staff | Suggested category and priority (incl. urgent wording → P1/P2), solutions that worked on similar tickets and approved articles (with their source), and the open original of a duplicate — each with confidence and reason |
-| `POST /api/tickets/{id}/suggestions/{sid}/accept` · `/reject` | Ticket owner / assignee / overseer | The technician decides; accepting applies it with the normal rules (classify, merge) |
-| `POST /api/kb/assistant` | Signed-in users | "اسأل قبل أن تفتح بلاغاً": answers by meaning from approved articles only, with the source ticket |
-| `POST /api/kb/assistant/{sid}/resolved` · `/not-helpful` | The person who asked | "حُلّت المشكلة — لا حاجة للبلاغ"; a ticket opened afterwards is recorded too |
-| `GET /api/kb?q=` · `POST /api/kb/suggest` | Signed-in users | Search by meaning first, then by words |
-
-Every suggestion and its outcome is stored in `ai_suggestions` (the monthly report shows the acceptance rate); vectors live in `text_embeddings`
-and the `ai-index` job (every 5 min) indexes older tickets and edited articles.
 
 ## Production
 See **[deploy/README.md](deploy/README.md)** (IIS, SQL permissions, secrets, backups, updates, restore).

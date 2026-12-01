@@ -78,9 +78,11 @@ def new_ticket(text):
 a = new_ticket(f"الطابعة لا تطبع {sfx} أ")
 _, d = call("GET", f"/api/tickets/{a}", admin)
 check("a new ticket lands in التقني", d["assignedUnit"] and d["assignedUnit"]["id"] == U["التقني"], d.get("assignedUnit"))
-call("POST", f"/api/tickets/{a}/take", T["t1"])
+s, _ = call("POST", f"/api/tickets/{a}/take", T["t1"])
+check("taking a ticket the moment it arrives works (no clash with the AI analysis)", s == 204, s)
 b_ = new_ticket(f"البريد لا يفتح {sfx} ب")
-call("POST", f"/api/tickets/{b_}/take", T["t2"])
+s, _ = call("POST", f"/api/tickets/{b_}/take", T["t2"])
+check("second technician takes the next one", s == 204, s)
 c = new_ticket(f"الشاشة سوداء في المكتب {sfx} ج")      # only t3 is free now
 
 # Routing: التقني sends a ticket on to الفني
@@ -96,12 +98,14 @@ for _ in range(20):
     time.sleep(1)
 check("the AI model sets the level from the wording", du["priority"]["code"] in ("P1", "P2"), du["priority"])
 _, pr = call("GET", "/api/priorities", admin)
-p4 = next(p for p in pr if p["code"] == "P4")
-call("POST", f"/api/tickets/{a}/take", T["t1"])
+_, da = call("GET", f"/api/tickets/{a}", admin)
+p4 = next(p for p in pr if p["id"] != da["priority"]["id"])  # any level other than the current one
 s, b = call("POST", f"/api/tickets/{a}/classify", T["t1"], {"priorityId": p4["id"], "categoryId": None, "note": None})
 check("a technician can't change the level", s == 403 and b.get("code") == "priority_requires_unit_manager", (s, b))
-s, b = call("POST", f"/api/tickets/{a}/classify", T["t1"], {"priorityId": d["priority"]["id"], "categoryId": None, "note": "تصنيف"})
-check("but can classify without changing it", s in (200, 204), (s, b))
+s, b = call("POST", f"/api/tickets/{a}/classify", T["t1"], {"priorityId": None, "categoryId": None, "note": "تصنيف"})
+check("but can classify without sending a level", s in (200, 204), (s, b))
+s, b = call("POST", f"/api/tickets/{a}/classify", T["t1"], {"priorityId": da["priority"]["id"], "categoryId": None, "note": "تصنيف"})
+check("or with the current level unchanged", s in (200, 204), (s, b))
 s, b = call("POST", f"/api/tickets/{a}/classify", T["um"], {"priorityId": p4["id"], "categoryId": None, "note": None})
 check("the unit manager changes the level", s in (200, 204), (s, b))
 

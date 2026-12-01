@@ -70,7 +70,9 @@ public static class Permissions
     }
 
     public static class AuditLogs { public const string View = "AuditLogs.View"; }
+    public static class ActivityLogs { public const string View = "ActivityLogs.View"; }
     public static class Violations { public const string View = "Violations.View"; }
+    public static class SlaExtensions { public const string View = "SlaExtensions.View"; }
 
     public static class Users
     {
@@ -177,7 +179,9 @@ public static class PermissionCatalog
         new(Permissions.Reports.View, "التقارير", "عرض التقارير", "المؤشرات والتقرير الشهري."),
         new(Permissions.Reports.Export, "التقارير", "تصدير التقارير", "تنزيل التقرير الشهري PDF."),
         new(Permissions.Violations.View, "المخالفات", "عرض مخالفات الاستلام", "من كان متاحاً في الوردية ولم يستلم تذكرة جديدة خلال المهلة (ضمن نطاق وحدته)."),
+        new(Permissions.SlaExtensions.View, "المخالفات", "عرض تمديدات وقت الحل", "من مدّد وقت حل تذكرة، وكم، ولماذا (ضمن نطاق وحدته)."),
         new(Permissions.AuditLogs.View, "التدقيق", "سجل التدقيق", "عرض سجل التدقيق."),
+        new(Permissions.ActivityLogs.View, "التدقيق", "سجل النشاط", "كل عمليات المستخدمين داخل النظام: من، ماذا، متى، من أين، والنتيجة."),
 
         new(Permissions.Users.View, "المستخدمون", "عرض المستخدمين", "قائمة المستخدمين وتفاصيلهم ضمن نطاق البيانات."),
         new(Permissions.Users.Create, "المستخدمون", "إضافة مستخدم", "إنشاء حسابات المستخدمين العاديين (والأدوار الأخرى مع صلاحية منح الأدوار)."),

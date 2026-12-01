@@ -63,7 +63,27 @@ public class EscalationService(
     INotifier notifier,
     TicketWorkbench w) : IEscalationService
 {
+    /// <summary>
+    /// The background AI analysis may write the new ticket's level at the same moment: like the other ticket commands,
+    /// a write that hits a newer version reruns on fresh data (its checks run again).
+    /// </summary>
     public async Task<EscalationDto> EscalateAsync(Guid ticketId, EscalateTicketRequest r, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await EscalateOnceAsync(ticketId, r, ct);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                db.DiscardChanges();
+                await Task.Delay(Random.Shared.Next(20, 80) * attempt, ct);
+            }
+        }
+    }
+
+    private async Task<EscalationDto> EscalateOnceAsync(Guid ticketId, EscalateTicketRequest r, CancellationToken ct)
     {
         var userId = me.RequireUserId();
         var ticket = await w.LoadAsync(ticketId, ct);
@@ -112,6 +132,7 @@ public class EscalationService(
         db.Escalations.Add(escalation);
 
         // Execution moves; the owner stays accountable until closure.
+        var previousAssignee = ticket.AssigneeId;
         ticket.AssigneeId = toUser?.Id;
         ticket.AssignedUnitId = toUnit?.Id ?? toUser?.UnitId;
         ticket.TierStartedAt = now;
@@ -119,7 +140,7 @@ public class EscalationService(
         TicketSla.MarkResponded(ticket, now);
 
         var roleTitle = toUser is not null ? await w.RoleTitleAsync(toUser.Id, ct) : null;
-        var toLabel = toUser is not null ? $"{toUser.FullName} ({roleTitle})" : toUnit!.Name;
+        var toLabel = toUser is not null ? $"{await w.UserNameAsync(toUser.Id, ct)} ({roleTitle})" : toUnit!.Name;
 
         // Internal record filled from the escalation template.
         var template = await w.FindTemplateAsync(r.TemplateId, ct)
@@ -150,22 +171,33 @@ public class EscalationService(
         else notifier.Notify(await w.UnitAgentIdsAsync(toUnit!.Id, ct), NotificationType.TicketEscalated, message, ticket.Id);
         notifier.Notify(ticket.RequesterId, NotificationType.TicketUpdated,
             $"بلاغك #{ticket.TicketNumber}: حُوّل التنفيذ إلى {publicTarget}. السبب: {reason.Name}.", ticket.Id);
+        var informed = new[] { ticket.OwnerId, previousAssignee }.OfType<Guid>().Where(id => id != toUser?.Id).Distinct();
+        notifier.Notify(informed, NotificationType.TicketEscalated,
+            $"صُعّدت التذكرة #{ticket.TicketNumber} إلى {toLabel} — بواسطة {await w.UserNameAsync(userId, ct)}. السبب: {values["reason"]}", ticket.Id);
 
         await db.SaveChangesAsync(ct);
-        return (await GetForTicketAsync(ticket.Id, ct)).First(e => e.Id == escalation.Id);
+        // Built without the scope check: escalating to another unit may take the ticket out of the caller's scope,
+        // and a 404 after a saved escalation would invite a duplicate retry.
+        return (await QueryAsync(ticket.Id, ct)).First(e => e.Id == escalation.Id);
     }
 
     public async Task<IReadOnlyList<EscalationDto>> GetForTicketAsync(Guid ticketId, CancellationToken ct)
     {
         await w.EnsureInScopeAsync(ticketId, ct);
+        return await QueryAsync(ticketId, ct);
+    }
+
+    private async Task<IReadOnlyList<EscalationDto>> QueryAsync(Guid ticketId, CancellationToken ct)
+    {
+        var mask = await w.MaskAsync(ct);
         return await db.Escalations.AsNoTracking()
             .Where(e => e.TicketId == ticketId)
             .OrderBy(e => e.CreatedAt)
             .Select(e => new EscalationDto(
                 e.Id,
-                new UserRef(e.FromUserId, e.FromUser.FullName, null),
+                new UserRef(e.FromUserId, e.FromUserId == mask ? HiddenAccounts.Label : e.FromUser.FullName, null),
                 e.FromTier, e.ToTier,
-                e.ToUser == null ? null : new UserRef(e.ToUser.Id, e.ToUser.FullName, null),
+                e.ToUser == null ? null : new UserRef(e.ToUser.Id, e.ToUser.Id == mask ? HiddenAccounts.Label : e.ToUser.FullName, null),
                 e.ToUnit == null ? null : new NamedRef(e.ToUnit.Id, e.ToUnit.Name),
                 e.Reason == null ? null : e.Reason.Name,
                 e.ReasonNote, e.StepsTried, e.MinutesSpent, e.CreatedAt, e.AcceptedAt))

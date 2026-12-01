@@ -29,6 +29,9 @@ public static class SettingKeys
     /// <summary>The rule applies when at least this many of the unit are on the shift.</summary>
     public const string PickupViolationMinShift = "Violations.MinShiftMembers";
 
+    /// <summary>Days the activity log (سجل النشاط) is kept before the daily maintenance deletes it.</summary>
+    public const string ActivityRetentionDays = "Logs.ActivityRetentionDays";
+
     // KPI targets ("المؤشرات مقابل المستهدفات").
     public const string PortalShareTarget = "Kpi.PortalSharePercentTarget";
     public const string ComplianceTarget = "Kpi.CompliancePercentTarget";

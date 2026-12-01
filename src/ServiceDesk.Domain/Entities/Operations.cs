@@ -44,10 +44,74 @@ public class KbArticle : Entity, IHasTimestamps
 
     /// <summary>Normalized title + body (see ArabicText) used for accent/hamza-insensitive search.</summary>
     public string SearchText { get; set; } = string.Empty;
+
+    /// <summary>The common issue this article solves: a ticket opened from the article picks it (title, category, routing),
+    /// and tickets opened with that issue count as occurrences of the problem.</summary>
+    public Guid? CommonIssueId { get; set; }
+    public CommonIssue? CommonIssue { get; set; }
+
+    /// <summary>"المستوى المعتاد": the level this problem usually has (slide 9 definitions). A ticket opened from or matched
+    /// to the article takes it unless its wording says otherwise (a whole unit, a security risk, a workaround...).</summary>
+    public Guid? PriorityId { get; set; }
+    public Priority? Priority { get; set; }
+
+    /// <summary>"تكرار المشكلة": tickets linked to the article (directly or through its common issue), people the assistant
+    /// solved it for, and "حلّ مشكلتي" votes. Recomputed by <c>KbStats</c>; drives the "most common" ordering.</summary>
+    public int OccurrenceCount { get; set; }
+
+    /// <summary>Extra solutions and comments (kept in step by <c>KbStats</c>) for the list badges.</summary>
+    public int SolutionCount { get; set; }
+    public int CommentCount { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
     public ICollection<KbArticleVote> Votes { get; set; } = [];
+    public ICollection<KbSolution> Solutions { get; set; } = [];
+    public ICollection<KbComment> Comments { get; set; } = [];
+}
+
+/// <summary>
+/// Table "kb_solutions": another way to solve an article's problem, written by the support team. The article body is the
+/// approved solution; these follow it, ordered by the readers' votes (like answers under a question).
+/// </summary>
+public class KbSolution : Entity, IHasTimestamps
+{
+    public Guid ArticleId { get; set; }
+    public KbArticle Article { get; set; } = default!;
+    public string Body { get; set; } = default!;
+    public Guid AuthorId { get; set; }
+    public AppUser Author { get; set; } = default!;
+    public int UpCount { get; set; }
+    public int DownCount { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+
+    public ICollection<KbSolutionVote> Votes { get; set; } = [];
+}
+
+/// <summary>One vote per reader per solution (up = it worked for me).</summary>
+public class KbSolutionVote : Entity
+{
+    public Guid SolutionId { get; set; }
+    public KbSolution Solution { get; set; } = default!;
+    public Guid UserId { get; set; }
+    public AppUser User { get; set; } = default!;
+    public bool IsUp { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>Table "kb_comments": a reader's remark on an article, or on one of its solutions when <see cref="SolutionId"/> is set.</summary>
+public class KbComment : Entity
+{
+    public Guid ArticleId { get; set; }
+    public KbArticle Article { get; set; } = default!;
+    public Guid? SolutionId { get; set; }
+    public KbSolution? Solution { get; set; }
+    public Guid UserId { get; set; }
+    public AppUser User { get; set; } = default!;
+    public string Body { get; set; } = default!;
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>"هل أفادك؟" — one vote per user per article.</summary>
@@ -157,6 +221,46 @@ public class HandoverItem : Entity
     public Guid TicketId { get; set; }
     public Ticket Ticket { get; set; } = default!;
     public string Note { get; set; } = default!;
+}
+
+/// <summary>
+/// "سجل النشاط": one row per operation a person (or an anonymous caller, e.g. a failed sign-in) performed through the
+/// API — who, what, on which record, from where, with what result and how long it took. Written in the background.
+/// Secrets (passwords, tokens) never reach it; request bodies are stored redacted and truncated.
+/// </summary>
+public class ActivityLog
+{
+    public long Id { get; set; }
+    public DateTime OccurredAt { get; set; }
+    public Guid? UserId { get; set; }
+    /// <summary>The account name as typed or known (also for failed sign-ins, where no user is identified).</summary>
+    public string? UserName { get; set; }
+    public string? FullName { get; set; }
+    public string? Role { get; set; }
+    public string? IpAddress { get; set; }
+    public string? UserAgent { get; set; }
+    public string Method { get; set; } = default!;
+    public string Path { get; set; } = default!;
+    public string? Query { get; set; }
+    /// <summary>"Controller.Action" (e.g. Tickets.Take): stable key for filters.</summary>
+    public string Action { get; set; } = default!;
+    /// <summary>Area of the system: tickets, users, auth, reports...</summary>
+    public string Category { get; set; } = default!;
+    /// <summary>What happened, in Arabic ("استلام تذكرة").</summary>
+    public string Description { get; set; } = default!;
+    /// <summary>Read (viewing) or write (changing something).</summary>
+    public bool IsWrite { get; set; }
+    public string? EntityType { get; set; }
+    public string? EntityId { get; set; }
+    public int StatusCode { get; set; }
+    public bool Succeeded { get; set; }
+    /// <summary>The error code the API answered with (validation, permission_required, already_taken...).</summary>
+    public string? ErrorCode { get; set; }
+    public string? ErrorMessage { get; set; }
+    public int DurationMs { get; set; }
+    /// <summary>Request body, secrets redacted, truncated.</summary>
+    public string? RequestBody { get; set; }
+    public string? TraceId { get; set; }
 }
 
 public class AuditLog

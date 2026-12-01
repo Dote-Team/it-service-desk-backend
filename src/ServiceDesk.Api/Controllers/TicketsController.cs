@@ -140,6 +140,18 @@ public class TicketsController(
 
     /// <summary>تصعيد البلاغ</summary>
     /// <remarks>تصعيد بالقالب (السبب، إلى منو، الوقت المصروف، شنو تجرّب). المستلم (فني محدد أو فريق مختص؛ واحد منهما إلزامي) يقبله عبر POST /take.<br/>الصلاحية: Tickets.Escalate.</remarks>
+    /// <summary>تمديد وقت الحل</summary>
+    /// <remarks>مرة واحدة لكل تذكرة، حتى 4 ساعات، والسبب إجباري. يُطبَّق فوراً دون موافقة ويُبلَّغ مدير المركز ومسؤول الوحدة.
+    /// إن كانت التذكرة قد تجاوزت الوقت تبقى محسوبة متأخرة. للمالك أو المنفّذ أو المشرف. لا يظهر للمستفيد.
+    /// <br/>الصلاحية: Tickets.Work.</remarks>
+    [HasPermission(P.Tickets.Work)]
+    [HttpPost("{id:guid}/extend")]
+    public async Task<IActionResult> Extend(Guid id, ServiceDesk.Application.Features.SlaExtensions.ExtendTicketRequest request, CancellationToken ct)
+    {
+        await commands.ExtendAsync(id, request, ct);
+        return NoContent();
+    }
+
     [HasPermission(P.Tickets.Escalate)]
     [HttpPost("{id:guid}/escalate")]
     public async Task<ActionResult<EscalationDto>> Escalate(Guid id, EscalateTicketRequest request, CancellationToken ct) =>

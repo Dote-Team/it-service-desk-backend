@@ -14,7 +14,7 @@ namespace ServiceDesk.Api.Controllers;
 [ApiController]
 [Route("api/kb")]
 [Authorize]
-public class KnowledgeController(IKnowledgeService kb, IKnowledgeAssistant assistant) : ControllerBase
+public class KnowledgeController(IKnowledgeService kb, IKnowledgeAssistant assistant, IKbDiscussionService discussion) : ControllerBase
 {
     // ---------- Smart assistant (portal: "المساعد الذكي") ----------
 
@@ -54,7 +54,7 @@ public class KnowledgeController(IKnowledgeService kb, IKnowledgeAssistant assis
         kb.SearchAsync(query, ct);
 
     /// <summary>الأكثر فائدة</summary>
-    /// <remarks>أكثر المقالات تقييماً بالفائدة (take = العدد، الافتراضي 5).<br/>الصلاحية: Kb.View.</remarks>
+    /// <remarks>المشاكل الأكثر شيوعاً: التقييم + تكرار المشكلة + النقاش (take = العدد، الافتراضي 5).<br/>الصلاحية: Kb.View.</remarks>
     [HasPermission(P.Kb.View)]
     [HttpGet("popular")]
     public Task<IReadOnlyList<KbArticleListItem>> Popular([FromQuery] int take = 5, CancellationToken ct = default) =>
@@ -84,6 +84,55 @@ public class KnowledgeController(IKnowledgeService kb, IKnowledgeAssistant assis
     [HasPermission(P.Kb.View)]
     [HttpPost("{id:guid}/vote")]
     public Task<KbArticleDetail> Vote(Guid id, KbVoteRequest request, CancellationToken ct) => kb.VoteAsync(id, request, ct);
+
+    // ---------- Discussion (Stack Overflow style): solutions, votes, comments ----------
+
+    /// <summary>نقاش المقالة</summary>
+    /// <remarks>الحلول الإضافية (الأعلى تقييماً أولاً) والتعليقات تحت المقالة المنشورة.<br/>الصلاحية: Kb.View.</remarks>
+    [HasPermission(P.Kb.View)]
+    [HttpGet("{id:guid}/discussion")]
+    public Task<KbDiscussion> Discussion(Guid id, CancellationToken ct) => discussion.GetAsync(id, ct);
+
+    /// <summary>إضافة حل آخر للمشكلة</summary>
+    /// <remarks>فريق الدعم يضيف طريقة حل أخرى تحت المقالة المنشورة، ويقيّمها القرّاء.<br/>الصلاحية: Kb.Author أو Kb.Approve.</remarks>
+    [HasPermission(P.Kb.Author, P.Kb.Approve)]
+    [HttpPost("{id:guid}/solutions")]
+    public async Task<ActionResult<KbSolutionDto>> AddSolution(Guid id, AddKbSolutionRequest request, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await discussion.AddSolutionAsync(id, request, ct));
+
+    /// <summary>تقييم حل</summary>
+    /// <remarks>up=true نفعني، up=false ما نفعني، up=null يسحب التقييم. صوت واحد لكل مستخدم.<br/>الصلاحية: Kb.View.</remarks>
+    [HasPermission(P.Kb.View)]
+    [HttpPost("solutions/{solutionId:guid}/vote")]
+    public Task<KbSolutionDto> VoteSolution(Guid solutionId, KbSolutionVoteRequest request, CancellationToken ct) =>
+        discussion.VoteSolutionAsync(solutionId, request, ct);
+
+    /// <summary>حذف حل</summary>
+    /// <remarks>لكاتب الحل أو لمراجع قاعدة المعرفة؛ تُحذف تعليقاته معه.<br/>الصلاحية: Kb.Author أو Kb.Approve.</remarks>
+    [HasPermission(P.Kb.Author, P.Kb.Approve)]
+    [HttpDelete("solutions/{solutionId:guid}")]
+    public async Task<IActionResult> DeleteSolution(Guid solutionId, CancellationToken ct)
+    {
+        await discussion.DeleteSolutionAsync(solutionId, ct);
+        return NoContent();
+    }
+
+    /// <summary>إضافة تعليق</summary>
+    /// <remarks>تعليق على المقالة، أو على أحد حلولها (solutionId).<br/>الصلاحية: Kb.View.</remarks>
+    [HasPermission(P.Kb.View)]
+    [HttpPost("{id:guid}/comments")]
+    public async Task<ActionResult<KbCommentDto>> AddComment(Guid id, AddKbCommentRequest request, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, await discussion.AddCommentAsync(id, request, ct));
+
+    /// <summary>حذف تعليق</summary>
+    /// <remarks>لكاتب التعليق أو لمراجع قاعدة المعرفة.<br/>الصلاحية: Kb.View.</remarks>
+    [HasPermission(P.Kb.View)]
+    [HttpDelete("comments/{commentId:guid}")]
+    public async Task<IActionResult> DeleteComment(Guid commentId, CancellationToken ct)
+    {
+        await discussion.DeleteCommentAsync(commentId, ct);
+        return NoContent();
+    }
 
     // ---------- Authors ----------
 

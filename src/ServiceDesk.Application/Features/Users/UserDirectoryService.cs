@@ -63,9 +63,15 @@ public interface IUserDirectoryService
 
 public class UserDirectoryService(IAppDbContext db, ICurrentUser me, IDataScope scope) : IUserDirectoryService
 {
-    /// <summary>Requesters the caller may open a ticket for (a unit-scoped manager: their unit).</summary>
-    public Task<PagedResult<DirectoryUser>> RequestersAsync(DirectoryQuery q, CancellationToken ct) =>
-        ListAsync(scope.Users(Active()), q, ct);
+    /// <summary>
+    /// Requesters the caller may open a ticket for: every beneficiary (they belong to no unit, so a unit scope would hide
+    /// them all), plus the staff the caller's scope covers.
+    /// </summary>
+    public Task<PagedResult<DirectoryUser>> RequestersAsync(DirectoryQuery q, CancellationToken ct)
+    {
+        var inScope = scope.Users(db.Users.AsNoTracking()).Select(u => u.Id);
+        return ListAsync(Active().Where(u => u.UserRoles.Any(r => r.Role.Name == SystemRoles.NormalUser) || inScope.Contains(u.Id)), q, ct);
+    }
 
     public Task<PagedResult<DirectoryUser>> AgentsAsync(DirectoryQuery q, CancellationToken ct) =>
         ListAsync(Holding(db.SupportStaff()), q, ct);

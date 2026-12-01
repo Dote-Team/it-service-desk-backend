@@ -146,6 +146,147 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.ActivityLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("int")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("error_code");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("error_message");
+
+                    b.Property<string>("FullName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("ip_address");
+
+                    b.Property<bool>("IsWrite")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_write");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("method");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)")
+                        .HasColumnName("path");
+
+                    b.Property<string>("Query")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("query");
+
+                    b.Property<string>("RequestBody")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)")
+                        .HasColumnName("request_body");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("role");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("int")
+                        .HasColumnName("status_code");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("bit")
+                        .HasColumnName("succeeded");
+
+                    b.Property<string>("TraceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("trace_id");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("user_agent");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("UserName")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("user_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_activity_logs");
+
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("ix_activity_logs_occurred_at");
+
+                    b.HasIndex("Category", "OccurredAt")
+                        .HasDatabaseName("ix_activity_logs_category_occurred_at");
+
+                    b.HasIndex("EntityType", "EntityId")
+                        .HasDatabaseName("ix_activity_logs_entity_type_entity_id");
+
+                    b.HasIndex("UserId", "OccurredAt")
+                        .HasDatabaseName("ix_activity_logs_user_id_occurred_at");
+
+                    b.ToTable("activity_logs", (string)null);
+                });
+
             modelBuilder.Entity("ServiceDesk.Domain.Entities.AiSuggestion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -608,6 +749,10 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("is_active");
 
+                    b.Property<Guid?>("PriorityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("priority_id");
+
                     b.Property<string>("SearchText")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -644,6 +789,9 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId")
                         .HasDatabaseName("ix_common_issues_category_id");
+
+                    b.HasIndex("PriorityId")
+                        .HasDatabaseName("ix_common_issues_priority_id");
 
                     b.HasIndex("IsActive", "Group", "SortOrder")
                         .HasDatabaseName("ix_common_issues_is_active_group_sort_order");
@@ -879,6 +1027,14 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("category_id");
 
+                    b.Property<int>("CommentCount")
+                        .HasColumnType("int")
+                        .HasColumnName("comment_count");
+
+                    b.Property<Guid?>("CommonIssueId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("common_issue_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
@@ -895,6 +1051,14 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasColumnType("int")
                         .HasColumnName("not_helpful_count");
 
+                    b.Property<int>("OccurrenceCount")
+                        .HasColumnType("int")
+                        .HasColumnName("occurrence_count");
+
+                    b.Property<Guid?>("PriorityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("priority_id");
+
                     b.Property<string>("ReviewNote")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)")
@@ -905,6 +1069,10 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("search_text");
+
+                    b.Property<int>("SolutionCount")
+                        .HasColumnType("int")
+                        .HasColumnName("solution_count");
 
                     b.Property<Guid?>("SourceTicketId")
                         .HasColumnType("uniqueidentifier")
@@ -941,6 +1109,12 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId")
                         .HasDatabaseName("ix_kb_articles_category_id");
+
+                    b.HasIndex("CommonIssueId")
+                        .HasDatabaseName("ix_kb_articles_common_issue_id");
+
+                    b.HasIndex("PriorityId")
+                        .HasDatabaseName("ix_kb_articles_priority_id");
 
                     b.HasIndex("SourceTicketId")
                         .HasDatabaseName("ix_kb_articles_source_ticket_id");
@@ -990,6 +1164,135 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.ToTable("kb_article_votes", (string)null);
                 });
 
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArticleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("article_id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("SolutionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("solution_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_kb_comments");
+
+                    b.HasIndex("SolutionId")
+                        .HasDatabaseName("ix_kb_comments_solution_id");
+
+                    b.HasIndex("ArticleId", "CreatedAt")
+                        .HasDatabaseName("ix_kb_comments_article_id_created_at");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_kb_comments_user_id_created_at");
+
+                    b.ToTable("kb_comments", (string)null);
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbSolution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArticleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("article_id");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("author_id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DownCount")
+                        .HasColumnType("int")
+                        .HasColumnName("down_count");
+
+                    b.Property<int>("UpCount")
+                        .HasColumnType("int")
+                        .HasColumnName("up_count");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_kb_solutions");
+
+                    b.HasIndex("ArticleId")
+                        .HasDatabaseName("ix_kb_solutions_article_id");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_kb_solutions_author_id");
+
+                    b.ToTable("kb_solutions", (string)null);
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbSolutionVote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsUp")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_up");
+
+                    b.Property<Guid>("SolutionId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("solution_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_kb_solution_votes");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_kb_solution_votes_user_id");
+
+                    b.HasIndex("SolutionId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_kb_solution_votes_solution_id_user_id");
+
+                    b.ToTable("kb_solution_votes", (string)null);
+                });
+
             modelBuilder.Entity("ServiceDesk.Domain.Entities.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1037,6 +1340,12 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "IsRead", "CreatedAt")
                         .HasDatabaseName("ix_notifications_user_id_is_read_created_at");
+
+                    b.HasIndex(new[] { "UserId", "CreatedAt" }, "ix_notifications_user_created")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_notifications_user_id_created_at");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "UserId", "CreatedAt" }, "ix_notifications_user_created"), new[] { "IsRead", "Type", "TicketId" });
 
                     b.ToTable("notifications", (string)null);
                 });
@@ -1235,7 +1544,7 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_priorities_first_response", "[first_response_minutes] > 0");
 
-                            t.HasCheckConstraint("ck_priorities_resolution", "[resolution_minutes] > [first_response_minutes]");
+                            t.HasCheckConstraint("ck_priorities_resolution", "[resolution_minutes] >= [first_response_minutes]");
                         });
                 });
 
@@ -1585,6 +1894,86 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.ToTable("sla_events", (string)null);
                 });
 
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.SlaExtension", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("ElapsedMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("elapsed_minutes");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int")
+                        .HasColumnName("minutes");
+
+                    b.Property<int?>("MinutesSinceTaken")
+                        .HasColumnType("int")
+                        .HasColumnName("minutes_since_taken");
+
+                    b.Property<DateTime>("NewDueAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("new_due_at");
+
+                    b.Property<DateTime>("PreviousDueAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("previous_due_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ShiftName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("shift_name");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<Guid?>("UnitId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("unit_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("WasLate")
+                        .HasColumnType("bit")
+                        .HasColumnName("was_late");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sla_extensions");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_sla_extensions_created_at");
+
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sla_extensions_ticket_id");
+
+                    b.HasIndex("UnitId")
+                        .HasDatabaseName("ix_sla_extensions_unit_id");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_sla_extensions_user_id_created_at");
+
+                    b.ToTable("sla_extensions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sla_extensions_minutes", "[minutes] BETWEEN 1 AND 240");
+                        });
+                });
+
             modelBuilder.Entity("ServiceDesk.Domain.Entities.SystemSetting", b =>
                 {
                     b.Property<string>("Key")
@@ -1777,6 +2166,10 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("first_seen_at");
 
+                    b.Property<Guid?>("KbArticleId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("kb_article_id");
+
                     b.Property<DateTime>("LastActivityAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("last_activity_at");
@@ -1834,6 +2227,14 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasColumnType("rowversion")
                         .HasColumnName("row_version");
 
+                    b.Property<int>("SlaExtendedMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("sla_extended_minutes");
+
+                    b.Property<bool>("SlaExtensionLate")
+                        .HasColumnType("bit")
+                        .HasColumnName("sla_extension_late");
+
                     b.Property<DateTime?>("SlaPausedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("sla_paused_at");
@@ -1888,6 +2289,10 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_tickets_first_response_due_at")
                         .HasFilter("[closed_at] IS NULL AND [first_responded_at] IS NULL");
 
+                    b.HasIndex("KbArticleId")
+                        .HasDatabaseName("ix_tickets_kb_article_id")
+                        .HasFilter("[kb_article_id] IS NOT NULL");
+
                     b.HasIndex("LastActivityAt")
                         .HasDatabaseName("ix_tickets_last_activity_at")
                         .HasFilter("[closed_at] IS NULL");
@@ -1914,6 +2319,27 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StatusId", "PriorityId")
                         .HasDatabaseName("ix_tickets_status_id_priority_id");
+
+                    b.HasIndex(new[] { "ClosedAt" }, "ix_tickets_closed_at")
+                        .HasDatabaseName("ix_tickets_closed_at")
+                        .HasFilter("[closed_at] IS NOT NULL");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "ix_tickets_created_at")
+                        .HasDatabaseName("ix_tickets_created_at");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "CreatedAt" }, "ix_tickets_created_at"), new[] { "Channel", "PriorityId", "CategoryId", "DuplicateOfId" });
+
+                    b.HasIndex(new[] { "AssignedUnitId" }, "ix_tickets_open_unit")
+                        .HasDatabaseName("ix_tickets_assigned_unit_id1")
+                        .HasFilter("[closed_at] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "AssignedUnitId" }, "ix_tickets_open_unit"), new[] { "PriorityId", "ResolutionDueAt", "SlaPausedAt", "OwnerId", "AssigneeId", "RequesterId" });
+
+                    b.HasIndex(new[] { "ResolvedAt" }, "ix_tickets_resolved_at")
+                        .HasDatabaseName("ix_tickets_resolved_at")
+                        .HasFilter("[resolved_at] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ResolvedAt" }, "ix_tickets_resolved_at"), new[] { "PriorityId", "OwnerId", "CreatedAt", "ResponseBreached", "ResolutionBreached", "EscalationCount", "ReopenCount" });
 
                     b.ToTable("tickets", null, t =>
                         {
@@ -2137,9 +2563,6 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_ticket_updates");
 
-                    b.HasIndex("AuthorId")
-                        .HasDatabaseName("ix_ticket_updates_author_id");
-
                     b.HasIndex("NewPriorityId")
                         .HasDatabaseName("ix_ticket_updates_new_priority_id");
 
@@ -2157,6 +2580,9 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TicketId", "CreatedAt")
                         .HasDatabaseName("ix_ticket_updates_ticket_id_created_at");
+
+                    b.HasIndex(new[] { "AuthorId", "UpdateType", "CreatedAt" }, "ix_ticket_updates_author_type_created")
+                        .HasDatabaseName("ix_ticket_updates_author_id_update_type_created_at");
 
                     b.ToTable("ticket_updates", (string)null);
                 });
@@ -2415,7 +2841,15 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_common_issues_categories_category_id");
 
+                    b.HasOne("ServiceDesk.Domain.Entities.Priority", "Priority")
+                        .WithMany()
+                        .HasForeignKey("PriorityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_common_issues_priorities_priority_id");
+
                     b.Navigation("Category");
+
+                    b.Navigation("Priority");
                 });
 
             modelBuilder.Entity("ServiceDesk.Domain.Entities.Escalation", b =>
@@ -2525,6 +2959,18 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_kb_articles_categories_category_id");
 
+                    b.HasOne("ServiceDesk.Domain.Entities.CommonIssue", "CommonIssue")
+                        .WithMany()
+                        .HasForeignKey("CommonIssueId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_kb_articles_common_issues_common_issue_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.Priority", "Priority")
+                        .WithMany()
+                        .HasForeignKey("PriorityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_kb_articles_priorities_priority_id");
+
                     b.HasOne("ServiceDesk.Domain.Entities.Ticket", "SourceTicket")
                         .WithMany()
                         .HasForeignKey("SourceTicketId")
@@ -2536,6 +2982,10 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("Category");
+
+                    b.Navigation("CommonIssue");
+
+                    b.Navigation("Priority");
 
                     b.Navigation("SourceTicket");
                 });
@@ -2557,6 +3007,77 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_kb_article_votes_users_user_id");
 
                     b.Navigation("Article");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbComment", b =>
+                {
+                    b.HasOne("ServiceDesk.Domain.Entities.KbArticle", "Article")
+                        .WithMany("Comments")
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_comments_kb_articles_article_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.KbSolution", "Solution")
+                        .WithMany()
+                        .HasForeignKey("SolutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_kb_comments_kb_solutions_solution_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_comments_users_user_id");
+
+                    b.Navigation("Article");
+
+                    b.Navigation("Solution");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbSolution", b =>
+                {
+                    b.HasOne("ServiceDesk.Domain.Entities.KbArticle", "Article")
+                        .WithMany("Solutions")
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_solutions_kb_articles_article_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.AppUser", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_solutions_users_author_id");
+
+                    b.Navigation("Article");
+
+                    b.Navigation("Author");
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbSolutionVote", b =>
+                {
+                    b.HasOne("ServiceDesk.Domain.Entities.KbSolution", "Solution")
+                        .WithMany("Votes")
+                        .HasForeignKey("SolutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_solution_votes_kb_solutions_solution_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_kb_solution_votes_users_user_id");
+
+                    b.Navigation("Solution");
 
                     b.Navigation("User");
                 });
@@ -2767,6 +3288,35 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.SlaExtension", b =>
+                {
+                    b.HasOne("ServiceDesk.Domain.Entities.Ticket", "Ticket")
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_sla_extensions_tickets_ticket_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.Unit", "Unit")
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sla_extensions_units_unit_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_sla_extensions_users_user_id");
+
+                    b.Navigation("Ticket");
+
+                    b.Navigation("Unit");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ServiceDesk.Domain.Entities.SystemSetting", b =>
                 {
                     b.HasOne("ServiceDesk.Domain.Entities.AppUser", null)
@@ -2807,6 +3357,12 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DuplicateOfId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_tickets_tickets_duplicate_of_id");
+
+                    b.HasOne("ServiceDesk.Domain.Entities.KbArticle", "KbArticle")
+                        .WithMany()
+                        .HasForeignKey("KbArticleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tickets_kb_articles_kb_article_id");
 
                     b.HasOne("ServiceDesk.Domain.Entities.AppUser", "OpenedBy")
                         .WithMany()
@@ -2850,6 +3406,8 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                     b.Navigation("CommonIssue");
 
                     b.Navigation("DuplicateOf");
+
+                    b.Navigation("KbArticle");
 
                     b.Navigation("OpenedBy");
 
@@ -3019,6 +3577,15 @@ namespace ServiceDesk.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("ServiceDesk.Domain.Entities.KbArticle", b =>
+                {
+                    b.Navigation("Comments");
+
+                    b.Navigation("Solutions");
+
+                    b.Navigation("Votes");
+                });
+
+            modelBuilder.Entity("ServiceDesk.Domain.Entities.KbSolution", b =>
                 {
                     b.Navigation("Votes");
                 });

@@ -23,7 +23,8 @@ public class MarkShownRequestValidator : AbstractValidator<MarkShownRequest>
 
 public interface INotificationService
 {
-    Task<PagedResult<NotificationDto>> GetMineAsync(bool unreadOnly, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<NotificationDto>> GetMineAsync(bool unreadOnly, int page, int pageSize, CancellationToken ct,
+        IReadOnlyCollection<NotificationType>? types = null);
     Task<int> CountUnreadAsync(CancellationToken ct);
     Task MarkReadAsync(Guid id, CancellationToken ct);
     Task MarkAllReadAsync(CancellationToken ct);
@@ -44,11 +45,13 @@ public class NotificationService(IAppDbContext db, ICurrentUser me, IRealtimePub
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    public Task<PagedResult<NotificationDto>> GetMineAsync(bool unreadOnly, int page, int pageSize, CancellationToken ct)
+    public Task<PagedResult<NotificationDto>> GetMineAsync(bool unreadOnly, int page, int pageSize, CancellationToken ct,
+        IReadOnlyCollection<NotificationType>? types = null)
     {
         var userId = me.RequireUserId();
-        return db.Notifications.AsNoTracking()
-            .Where(n => n.UserId == userId && (!unreadOnly || !n.IsRead))
+        var query = db.Notifications.AsNoTracking().Where(n => n.UserId == userId && (!unreadOnly || !n.IsRead));
+        if (types is { Count: > 0 }) query = query.Where(n => types.Contains(n.Type));
+        return query
             .OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id)
             .Select(n => new NotificationDto(n.Id, n.Type, n.Message, n.TicketId,
                 n.Ticket != null ? n.Ticket.TicketNumber : null, n.IsRead, n.CreatedAt, n.ShownAt))

@@ -26,11 +26,33 @@ ProductionGuard.Validate(builder.Configuration, builder.Environment);
 
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 
-builder.Host.UseSerilog((context, services, logger) => logger
-    .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services)
-    .Enrich.FromLogContext()
-    .WriteTo.Console());
+builder.Host.UseSerilog((context, services, logger) =>
+{
+    logger
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .Enrich.FromLogContext()
+        .Enrich.WithProperty("Application", "ServiceDesk")
+        .Enrich.WithProperty("Environment", context.HostingEnvironment.EnvironmentName);
+    // The console is for development; in production it only slows every request down (IIS discards it anyway).
+    if (!context.HostingEnvironment.IsProduction()) logger.WriteTo.Console();
+
+    // Logs:Directory → two extra JSON files next to the main log (Serilog:WriteTo):
+    //  activity-*.log  every user operation (سجل النشاط) as a structured event, for auditors and log collectors;
+    //  errors-*.log    warnings and errors only, to see problems at a glance.
+    if (context.Configuration["Logs:Directory"] is { Length: > 0 } dir)
+    {
+        var json = new Serilog.Formatting.Compact.CompactJsonFormatter();
+        var keep = context.Configuration.GetValue("Logs:RetainedDays", 90);
+        logger.WriteTo.Logger(l => l
+            .Filter.ByIncludingOnly(Serilog.Filters.Matching.FromSource<ServiceDesk.Api.Infrastructure.Activity.ActivityLogWriter>())
+            .WriteTo.File(json, Path.Combine(dir, "activity-.log"), rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: keep, fileSizeLimitBytes: 50L * 1024 * 1024, rollOnFileSizeLimit: true, shared: true));
+        logger.WriteTo.File(json, Path.Combine(dir, "errors-.log"), restrictedToMinimumLevel: Serilog.Events.LogEventLevel.Warning,
+            rollingInterval: RollingInterval.Day, retainedFileCountLimit: keep, fileSizeLimitBytes: 50L * 1024 * 1024,
+            rollOnFileSizeLimit: true, shared: true);
+    }
+});
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
@@ -38,6 +60,9 @@ builder.Services.AddBackgroundJobs(builder.Configuration);
 
 builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton<IUserIdProvider, SubClaimUserIdProvider>();
+// سجل النشاط: requests hand entries to a queue; one background writer stores them in batches.
+builder.Services.AddSingleton<ServiceDesk.Api.Infrastructure.Activity.ActivityLogQueue>();
+builder.Services.AddHostedService<ServiceDesk.Api.Infrastructure.Activity.ActivityLogWriter>();
 builder.Services.AddSingleton<IRealtimePublisher, SignalRRealtimePublisher>();
 
 builder.Services.AddHttpContextAccessor();
@@ -45,7 +70,13 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 
 builder.Services
     .AddControllers(o => o.Filters.Add<ValidationFilter>())
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o =>
+    {
+        o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        o.JsonSerializerOptions.Converters.Add(new ServiceDesk.Api.Infrastructure.UtcDateTimeConverter());
+        // A malformed body answers "invalid value", without the internal type names of the exception text.
+        o.AllowInputFormatterExceptionMessages = false;
+    });
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
@@ -158,6 +189,8 @@ if (!app.Environment.IsDevelopment())
 app.UseCors();
 app.UseAuthentication();
 app.UseMiddleware<AccessProfileMiddleware>();
+// After the profile (who) and before authorization and rate limiting, so refused calls are recorded too.
+app.UseMiddleware<ServiceDesk.Api.Infrastructure.Activity.ActivityLogMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -178,7 +211,12 @@ static async Task InitializeDatabaseAsync(WebApplication app)
     var config = app.Configuration;
 
     if (config.GetValue<bool>("Database:MigrateOnStartup"))
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    {
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+        // Index builds and data moves on large tables take longer than a request's 30 s command timeout.
+        database.SetCommandTimeout(TimeSpan.FromMinutes(10));
+        await database.MigrateAsync();
+    }
 
     if (config.GetValue<bool>("Database:SeedOnStartup"))
         await scope.ServiceProvider.GetRequiredService<DbSeeder>().SeedAsync();

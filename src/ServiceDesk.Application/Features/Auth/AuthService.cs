@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -29,11 +28,9 @@ public class AuthService(
     ISessionCache sessions,
     ISecurityEvents events,
     IAccessResolver access,
-    IMemoryCache cache,
     TimeProvider clock) : IAuthService
 {
     private const string InvalidCredentials = "اسم المستخدم أو كلمة المرور غير صحيحة.";
-    private const string LockedOut = "تم قفل الحساب مؤقتاً بسبب محاولات دخول فاشلة متكررة. حاول لاحقاً.";
 
     /// <summary>Hash of a random password, verified for unknown accounts so they cost the same time as real ones.</summary>
     private static readonly Lazy<string> DummyHash =
@@ -48,25 +45,18 @@ public class AuthService(
         var user = await db.Users.FirstOrDefaultAsync(
             u => u.NormalizedUserName == normalizedName || u.NormalizedEmail == normalizedEmail, ct);
 
-        // Unknown accounts answer exactly like real ones (same hashing work, same lockout), so logins can't be probed.
+        // Unknown accounts answer exactly like real ones (same hashing work), so logins can't be probed.
         if (user is null)
-            throw await RejectUnknownAccountAsync(login, normalizedName ?? login, request.Password, ct);
+            throw await RejectUnknownAccountAsync(login, request.Password, ct);
 
-        if (await userManager.IsLockedOutAsync(user))
-        {
-            events.Record(SecurityEventNames.Auth, user.Id.ToString(), SecurityEventNames.LoginBlocked, new { reason = "locked_out" }, user.Id);
-            await db.SaveChangesAsync(ct);
-            throw new UnauthorizedException(LockedOut, "account_locked");
-        }
-
+        // No account lockout (owner's decision): wrong passwords are only recorded; guessing is held back by the
+        // per-IP rate limit on the auth endpoints, so nobody can lock someone else out of their account.
         if (!await userManager.CheckPasswordAsync(user, request.Password))
         {
             events.Record(SecurityEventNames.Auth, user.Id.ToString(), SecurityEventNames.LoginFailed, userId: user.Id);
-            await userManager.AccessFailedAsync(user); // also saves the audit row
+            await db.SaveChangesAsync(ct);
             throw new UnauthorizedException(InvalidCredentials, "invalid_credentials");
         }
-
-        await userManager.ResetAccessFailedCountAsync(user);
 
         // Status is checked only after a correct password so it can't be used to probe accounts.
         if (user.Status != UserStatus.Active)
@@ -82,25 +72,13 @@ public class AuthService(
         return await IssueTokensAsync(user, Guid.NewGuid(), ct);
     }
 
-    private async Task<UnauthorizedException> RejectUnknownAccountAsync(string login, string key, string password, CancellationToken ct)
+    private async Task<UnauthorizedException> RejectUnknownAccountAsync(string login, string password, CancellationToken ct)
     {
         userManager.PasswordHasher.VerifyHashedPassword(new AppUser(), DummyHash.Value, password);
-
-        var lockout = userManager.Options.Lockout;
-        var failures = cache.GetOrCreate("login-failures:" + key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = lockout.DefaultLockoutTimeSpan;
-            return new StrongBox<int>();
-        })!;
-        var locked = failures.Value >= lockout.MaxFailedAccessAttempts;
-        if (!locked) Interlocked.Increment(ref failures.Value);
-
-        events.Record(SecurityEventNames.Auth, null, locked ? SecurityEventNames.LoginBlocked : SecurityEventNames.LoginFailed,
+        events.Record(SecurityEventNames.Auth, null, SecurityEventNames.LoginFailed,
             new { login = login.Length > 100 ? login[..100] : login, known = false });
         await db.SaveChangesAsync(ct);
-        return locked
-            ? new UnauthorizedException(LockedOut, "account_locked")
-            : new UnauthorizedException(InvalidCredentials, "invalid_credentials");
+        return new UnauthorizedException(InvalidCredentials, "invalid_credentials");
     }
 
     public async Task<AuthResponse> RefreshAsync(RefreshRequest request, CancellationToken ct)
@@ -120,7 +98,9 @@ public class AuthService(
                 await RevokeFamilyAsync(token.FamilyId, "reuse_detected", ct);
                 events.Record(SecurityEventNames.Auth, token.UserId.ToString(), SecurityEventNames.RefreshTokenReused,
                     new { family = token.FamilyId }, token.UserId);
-                await db.SaveChangesAsync(ct);
+                // The access tokens already issued may be in the thief's hands too: a new stamp ends them at once.
+                (await userManager.UpdateSecurityStampAsync(token.User)).ThrowIfFailed(); // also saves the above
+                sessions.Forget(token.UserId);
             }
             throw new UnauthorizedException("انتهت الجلسة. سجّل الدخول من جديد.", "invalid_refresh_token");
         }
@@ -129,7 +109,7 @@ public class AuthService(
             throw new UnauthorizedException("انتهت الجلسة. سجّل الدخول من جديد.", "refresh_token_expired");
 
         var user = token.User;
-        if (user.Status != UserStatus.Active || await userManager.IsLockedOutAsync(user))
+        if (user.Status != UserStatus.Active)
         {
             await RevokeFamilyAsync(token.FamilyId, "user_inactive", ct);
             await db.SaveChangesAsync(ct);
@@ -185,10 +165,13 @@ public class AuthService(
             CreatedAt = Now,
         };
 
-        var result = await userManager.CreateAsync(user, request.Password);
-        result.ThrowIfFailed();
-        // External or internal is the user type; the role is the normal (portal-only) user, Pending until approved.
-        (await userManager.AddToRoleAsync(user, SystemRoles.NormalUser)).ThrowIfFailed();
+        // The account and its beneficiary role are created together (Pending until approved).
+        await db.InTransactionAsync(async () =>
+        {
+            (await userManager.CreateAsync(user, request.Password)).ThrowIfFailed();
+            (await userManager.AddToRoleAsync(user, SystemRoles.NormalUser)).ThrowIfFailed();
+            return true;
+        }, ct);
 
         // Whoever subscribes to registration alerts (center managers and the super admin by default) is told it is waiting.
         var approverIds = await db.IdsHoldingAsync(Permissions.Alerts.Registrations, ct, includeSuperAdmin: false);

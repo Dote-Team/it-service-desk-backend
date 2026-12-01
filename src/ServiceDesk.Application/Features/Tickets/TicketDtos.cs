@@ -18,7 +18,8 @@ public record CreateTicketRequest(
     string? Location = null,
     string? ContactPhone = null,
     DateTime? FirstSeenAt = null,
-    Guid? CommonIssueId = null);
+    Guid? CommonIssueId = null,
+    Guid? KbArticleId = null);
 
 /// <summary>A technician opening a ticket on behalf of a caller (phone).</summary>
 public record CreateTicketOnBehalfRequest(
@@ -29,17 +30,20 @@ public record CreateTicketOnBehalfRequest(
     Guid? PriorityId = null,
     DateTime? FirstSeenAt = null,
     TicketChannel Channel = TicketChannel.Phone,
-    Guid? CommonIssueId = null);
+    Guid? CommonIssueId = null,
+    Guid? KbArticleId = null);
 
 public record TicketCreatedResponse(Guid Id, string TicketNumber);
 
-public record AddTicketUpdateRequest(string Body, bool VisibleToRequester = true, Guid? TemplateId = null);
+/// <summary>Internal unless the technician says otherwise: a note reaches the requester only when marked visible.</summary>
+public record AddTicketUpdateRequest(string Body, bool VisibleToRequester = false, Guid? TemplateId = null);
 
 public record RequesterNoteRequest(string Body);
 
 public record ChangeStatusRequest(string StatusCode, string? Note = null);
 
-public record ClassifyTicketRequest(Guid PriorityId, Guid? CategoryId = null, string? Note = null);
+/// <summary>PriorityId null keeps the current level (set by the AI model; only Tickets.ChangePriority changes it).</summary>
+public record ClassifyTicketRequest(Guid? PriorityId, Guid? CategoryId = null, string? Note = null);
 
 /// <summary>Moves execution to a person and/or a specialist team; ownership does not change.</summary>
 public record AssignTicketRequest(Guid? AssigneeId, Guid? UnitId, string? Note = null);
@@ -171,6 +175,9 @@ public record TicketDetail(
     IReadOnlyList<EscalationDto> Escalations,
     IReadOnlyList<FieldVisitDto> FieldVisits)
 {
+    /// <summary>The one-time resolution-time extension, if any (staff only; the requester never sees it).</summary>
+    public ServiceDesk.Application.Features.SlaExtensions.SlaExtensionDto? Extension { get; init; }
+
     /// <summary>The common issue the requester picked, with its solution and verification for the technician.</summary>
     public ServiceDesk.Application.Features.Lookups.CommonIssueDto? CommonIssue { get; init; }
 }
@@ -273,7 +280,7 @@ public class ClassifyTicketRequestValidator : AbstractValidator<ClassifyTicketRe
 {
     public ClassifyTicketRequestValidator()
     {
-        RuleFor(x => x.PriorityId).NotEmpty();
+        RuleFor(x => x.PriorityId).NotEqual(Guid.Empty);
         RuleFor(x => x.Note).MaximumLength(1000);
     }
 }

@@ -82,16 +82,15 @@ check("the protected primary admin can't be restricted", s == 403, (s, b))
 
 # One general manager
 s, roles = call("GET", "/api/roles", admin)
-gm_role = next(r for r in roles if r["code"] == "GeneralManager")
-check("roles report userCount and isSingle", gm_role.get("isSingle") is True and "userCount" in gm_role, gm_role)
-check("the general manager account exists (created by the system)", gm_role["userCount"] >= 1, gm_role)
+check("the general manager's role is shown to nobody", all(r["code"] != "GeneralManager" for r in roles), [r["code"] for r in roles])
+check("roles report userCount and isSingle", all("userCount" in r and "isSingle" in r for r in roles), roles[:1])
 s, b = call("POST", "/api/admin/users", admin, body("gm2", "GeneralManager"))
-check("the general manager role can't be given from the users screen", s == 403 and b.get("code") == "role_not_assignable", (s, b))
+check("the general manager role can't be given from the users screen", s == 400, (s, b))
 s, tu = call("POST", "/api/admin/users", admin, body("tu", "TechnicalUser", "الفني"))
 s, b = call("PUT", f"/api/admin/users/{tu['id']}", admin, {"email": tu["email"], "fullName": tu["fullName"], "phoneNumber": None,
                                                            "role": "GeneralManager", "unitId": None, "organizationId": None,
                                                            "location": None, "status": "Active"})
-check("changing someone into a general manager is refused", s == 403, (s, b))
+check("changing someone into a general manager is refused", s in (400, 403), (s, b))
 # The general manager's account is seen by nobody else, the system admin included.
 gmt = login("gm", "Gm@12345")
 s, gme = call("GET", "/api/auth/me", gmt)
@@ -109,7 +108,8 @@ s, _ = call("POST", f"/api/admin/users/{gid}/disable", admin)
 check("can't be switched off by id", s == 404, s)
 s, _ = call("GET", f"/api/admin/users/{gid}/permissions", admin)
 check("its permissions answer 404", s == 404, s)
-s, b = call("GET", "/api/admin/users?PageSize=200", gmt)
-check("the general manager sees his own account", s == 200 and any(u["id"] == gid for u in b["items"]), s)
+s, b = call("GET", "/api/admin/users?Search=gm&PageSize=100", gmt)
+check("not even his own list shows the account (his profile page does)", s == 200 and all(u["id"] != gid for u in b["items"])
+      and call("GET", f"/api/admin/users/{gid}", gmt)[0] == 200, s)
 
 print(f"\n{sum(res)}/{len(res)} passed")

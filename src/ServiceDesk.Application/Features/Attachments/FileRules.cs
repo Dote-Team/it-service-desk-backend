@@ -45,7 +45,9 @@ public static class FileRules
     public static string SafeFileName(string fileName)
     {
         var name = Path.GetFileName(fileName.Replace('\\', '/'));
-        var cleaned = new string(name.Where(c => !char.IsControl(c) && c is not ('"' or '/' or ':' or '*' or '?' or '<' or '>' or '|')).ToArray()).Trim();
+        // Format characters (RTL override, isolates, zero-width) could disguise "x.exe" as "x.png" when displayed.
+        var cleaned = new string(name.Where(c => !char.IsControl(c)
+            && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format && c is not ('"' or '/' or ':' or '*' or '?' or '<' or '>' or '|')).ToArray()).Trim();
         if (cleaned.Length > 200) cleaned = cleaned[^200..];
         return string.IsNullOrWhiteSpace(cleaned) ? "file" : cleaned;
     }

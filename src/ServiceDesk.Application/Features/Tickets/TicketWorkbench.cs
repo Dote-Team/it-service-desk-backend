@@ -11,7 +11,8 @@ namespace ServiceDesk.Application.Features.Tickets;
 /// Shared building blocks for every service that changes a ticket (tickets, escalations, field visits):
 /// loading, permission checks, status transitions with SLA pause/resume, and the update trail.
 /// </summary>
-public class TicketWorkbench(IAppDbContext db, ICurrentUser me, INotifier notifier, IDataScope scope, TimeProvider clock)
+public class TicketWorkbench(IAppDbContext db, ICurrentUser me, INotifier notifier, IDataScope scope, IHiddenAccounts hidden,
+    TimeProvider clock)
 {
     /// <summary>Size of ticket_updates.body. Composed texts (template + values) are cut to fit instead of failing the save;
     /// the full data stays on its own record (escalation, field visit report...).</summary>
@@ -51,12 +52,16 @@ public class TicketWorkbench(IAppDbContext db, ICurrentUser me, INotifier notifi
 
     /// <summary>Display title of the user's role ("أخصائي الأنظمة") — what requesters see instead of names.</summary>
     public async Task<string> RoleTitleAsync(Guid userId, CancellationToken ct) =>
+        userId == await hidden.IdAsync(ct) ? HiddenAccounts.Label :
         await db.UserRoles.Where(ur => ur.UserId == userId).OrderBy(ur => ur.RoleId)
             .Select(ur => ur.Role.DisplayName).FirstOrDefaultAsync(ct) ?? "فريق الدعم";
 
-    /// <summary>Full name for staff-facing messages (requesters see role titles instead, see RoleTitleAsync).</summary>
-    public async Task<string> UserNameAsync(Guid userId, CancellationToken ct) =>
-        await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "مستخدم";
+    /// <summary>Full name for staff-facing messages (requesters see role titles instead, see RoleTitleAsync).
+    /// The general manager's reads «الإدارة».</summary>
+    public Task<string> UserNameAsync(Guid userId, CancellationToken ct) => hidden.PublicNameAsync(userId, ct);
+
+    /// <summary>See <see cref="IHiddenAccounts.MaskAsync"/>.</summary>
+    public Task<Guid> MaskAsync(CancellationToken ct) => hidden.MaskAsync(ct);
 
     /// <summary>A ticket that ends (closed, cancelled, merged) takes its pending field visits with it.</summary>
     public async Task CancelActiveVisitsAsync(Ticket ticket, CancellationToken ct)
@@ -101,6 +106,14 @@ public class TicketWorkbench(IAppDbContext db, ICurrentUser me, INotifier notifi
     {
         var from = ticket.Status;
         if (from.Id != to.Id) Transition(ticket, to);
+        // Leaving "awaiting confirmation" for anything but closing reopens the work, whatever the path (rejection,
+        // status change, re-assignment): the resolution is cleared so the SLA clock, auto-close and reports see it open.
+        if (from.Code == TicketStatusCodes.AwaitingConfirmation && from.Id != to.Id && !to.IsClosed)
+        {
+            ticket.ReopenCount++;
+            ticket.ResolvedAt = null;
+            ticket.ResolutionSummary = null;
+        }
         AddUpdate(ticket, type, body, visible, authorId,
             oldStatus: from.Id != to.Id ? from : null, newStatus: from.Id != to.Id ? to : null, templateId: templateId);
         ticket.Status = to;
@@ -133,6 +146,15 @@ public class TicketWorkbench(IAppDbContext db, ICurrentUser me, INotifier notifi
     public void NotifyWorkers(Ticket ticket, string message)
     {
         var ids = new[] { ticket.OwnerId, ticket.AssigneeId }.OfType<Guid>();
+        notifier.Notify(ids, NotificationType.TicketUpdated, message, ticket.Id);
+    }
+
+    /// <summary>The ticket's owner and assignee; when nobody holds it yet, the team of the unit it waits in (so a word
+    /// from the requester on an untaken ticket never goes unseen).</summary>
+    public async Task NotifyWorkersOrTeamAsync(Ticket ticket, string message, CancellationToken ct)
+    {
+        var ids = new[] { ticket.OwnerId, ticket.AssigneeId }.OfType<Guid>().ToList();
+        if (ids.Count == 0 && ticket.AssignedUnitId is { } unitId) ids = await UnitAgentIdsAsync(unitId, ct);
         notifier.Notify(ids, NotificationType.TicketUpdated, message, ticket.Id);
     }
 

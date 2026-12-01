@@ -35,7 +35,7 @@ public interface IRatingService
 }
 
 /// <summary>"رضا المستفيدين بعد الإغلاق" (target ≥ 4 / 5), overall and per ticket owner.</summary>
-public class RatingService(IAppDbContext db, TimeProvider clock) : IRatingService
+public class RatingService(IAppDbContext db, IHiddenAccounts hidden, TimeProvider clock) : IRatingService
 {
     public async Task<RatingSummary> SummaryAsync(DateTime? from, DateTime? to, CancellationToken ct)
     {
@@ -49,6 +49,7 @@ public class RatingService(IAppDbContext db, TimeProvider clock) : IRatingServic
         var closed = await db.Tickets.CountAsync(t => t.ConfirmedAt >= start && t.ConfirmedAt < end, ct);
         double? ratedPercent = closed == 0 ? null : Math.Round(100.0 * count / closed, 1);
 
+        var mask = await hidden.MaskAsync(ct);
         var byTech = await ratings.Where(r => r.Ticket.OwnerId != null)
             .GroupBy(r => new { r.Ticket.OwnerId, r.Ticket.Owner!.FullName })
             .Select(g => new { g.Key.OwnerId, g.Key.FullName, Count = g.Count(), Avg = g.Average(r => (double)r.Score) })
@@ -58,19 +59,21 @@ public class RatingService(IAppDbContext db, TimeProvider clock) : IRatingServic
         return new RatingSummary(start, end, count, average,
             Enumerable.Range(1, 5).ToDictionary(s => s, s => distribution.FirstOrDefault(d => d.Score == s)?.Count ?? 0),
             ratedPercent,
-            byTech.Select(t => new TechnicianRating(new UserRef(t.OwnerId!.Value, t.FullName, null), t.Count, Math.Round(t.Avg, 2))).ToList());
+            byTech.Select(t => new TechnicianRating(new UserRef(t.OwnerId!.Value, t.OwnerId == mask ? HiddenAccounts.Label : t.FullName, null),
+                t.Count, Math.Round(t.Avg, 2))).ToList());
     }
 
-    public Task<PagedResult<RatingItem>> ListAsync(RatingQuery q, CancellationToken ct)
+    public async Task<PagedResult<RatingItem>> ListAsync(RatingQuery q, CancellationToken ct)
     {
+        var mask = await hidden.MaskAsync(ct);
         var (start, end) = Range(q.From, q.To);
         var query = db.TicketRatings.AsNoTracking().Where(r => r.CreatedAt >= start && r.CreatedAt < end);
         if (q.MaxScore is not null) query = query.Where(r => r.Score <= q.MaxScore);
 
-        return query.OrderBy(r => r.Score).ThenByDescending(r => r.CreatedAt)
+        return await query.OrderBy(r => r.Score).ThenByDescending(r => r.CreatedAt)
             .Select(r => new RatingItem(r.TicketId, r.Ticket.TicketNumber, r.Ticket.Title, r.Score, r.Comment,
-                r.User.FullName,
-                r.Ticket.Owner == null ? null : new UserRef(r.Ticket.Owner.Id, r.Ticket.Owner.FullName, null),
+                r.UserId == mask ? HiddenAccounts.Label : r.User.FullName,
+                r.Ticket.Owner == null ? null : new UserRef(r.Ticket.Owner.Id, r.Ticket.Owner.Id == mask ? HiddenAccounts.Label : r.Ticket.Owner.FullName, null),
                 r.CreatedAt))
             .ToPagedAsync(q.Page, q.PageSize, ct);
     }

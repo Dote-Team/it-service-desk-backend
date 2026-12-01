@@ -1,4 +1,4 @@
-using FluentValidation;
+﻿using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ServiceDesk.Application.Common;
@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddSingleton<AccessCacheGeneration>();
         services.AddScoped<IAccessResolver, AccessResolver>();
         services.AddScoped<IDataScope, DataScopeFilter>();
+        services.AddScoped<IHiddenAccounts, HiddenAccounts>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserAdminService, UserAdminService>();
         services.AddScoped<IAccessAdminService, AccessAdminService>();
@@ -47,6 +48,8 @@ public static class DependencyInjection
         services.AddScoped<ServiceDesk.Application.Features.Violations.ITicketIntake, ServiceDesk.Application.Features.Violations.TicketIntake>();
         services.AddScoped<ServiceDesk.Application.Features.Violations.IPickupViolationMonitor, ServiceDesk.Application.Features.Violations.PickupViolationMonitor>();
         services.AddScoped<ServiceDesk.Application.Features.Violations.IPickupViolationService, ServiceDesk.Application.Features.Violations.PickupViolationService>();
+        services.AddScoped<ServiceDesk.Application.Features.SlaExtensions.ISlaExtensionService, ServiceDesk.Application.Features.SlaExtensions.SlaExtensionService>();
+        services.AddScoped<ServiceDesk.Application.Features.Audit.IActivityLogService, ServiceDesk.Application.Features.Audit.ActivityLogService>();
         services.AddScoped<ILookupService, LookupService>();
         services.AddScoped<TicketWorkbench>();
         services.AddScoped<ITicketCommandService, TicketCommandService>();
@@ -58,6 +61,8 @@ public static class DependencyInjection
         services.AddScoped<IShiftService, ShiftService>();
         services.AddScoped<IHandoverService, HandoverService>();
         services.AddScoped<IKnowledgeService, KnowledgeService>();
+        services.AddScoped<IKbDiscussionService, KbDiscussionService>();
+        services.AddScoped<KbStats>();
         services.AddScoped<IRatingService, RatingService>();
         services.AddMemoryCache();
         services.AddScoped<IKpiCalculator, KpiCalculator>();

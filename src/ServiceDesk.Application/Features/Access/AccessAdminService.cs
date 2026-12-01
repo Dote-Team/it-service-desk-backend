@@ -334,7 +334,10 @@ public class AccessAdminService(
         }
         AccessPolicy.EnsureCustomizable(role?.Name);
 
-        var wanted = r.Overrides.ToList();
+        // Codes are compared trimmed everywhere (a stray space must not reach the dictionary lookups below).
+        var wanted = r.Overrides.Select(o => o with { Code = o.Code.Trim() }).ToList();
+        if (wanted.GroupBy(o => o.Code).Any(g => g.Count() > 1))
+            throw RequestValidationException.For("overrides", "الصلاحية مكررة في الطلب.");
         var permissions = await ResolvePermissionsAsync(wanted.Select(o => o.Code).ToList(), "overrides", ct);
         var byCode = permissions.ToDictionary(p => p.Code);
         var current = await db.UserPermissions.Include(up => up.Permission).Where(up => up.UserId == userId).ToListAsync(ct);
@@ -383,8 +386,9 @@ public class AccessAdminService(
 
     // ---------- Helpers ----------
 
+    /// <summary>Every role but the general manager's: its permissions are fixed (all of them) and shown to nobody.</summary>
     private static IQueryable<RoleSummaryDto> RoleQuery(IQueryable<AppRole> roles) =>
-        roles.AsNoTracking().Select(r => new RoleSummaryDto(
+        roles.AsNoTracking().Where(r => r.Name != SystemRoles.GeneralManager).Select(r => new RoleSummaryDto(
             r.Id, r.Name!, r.DisplayName, r.Description, r.Rank, r.IsSystem, r.DefaultDataScope,
             r.UserRoles.Count(),
             r.Permissions.OrderBy(p => p.Permission.SortOrder).Select(p => p.Permission.Code).ToList()));

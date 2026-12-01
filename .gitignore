@@ -486,3 +486,16 @@ App_Data/
 
 # Deployment output
 deploy/out/
+
+# Local AI models (download with tools\download-ai-model.ps1 and tools\download-reranker.ps1)
+*.onnx
+*.onnx_data
+**/models/**/sentencepiece.bpe.model
+
+# Local secrets / machine-specific settings
+appsettings.Local.json
+appsettings.*.Local.json
+*.secrets.json
+
+# Claude Code local settings
+.claude/settings.local.json

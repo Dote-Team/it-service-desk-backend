@@ -3,8 +3,8 @@ using ServiceDesk.Domain.Enums;
 namespace ServiceDesk.Domain.Constants;
 
 /// <summary>
-/// Codes of the roles the system creates (stored in roles.name). Only <see cref="SuperAdmin"/> is special in the checks:
-/// it holds every permission. The other roles are a name, a rank, a default data scope and permissions:
+/// Codes of the roles the system creates (stored in roles.name). <see cref="GeneralManager"/> and <see cref="SuperAdmin"/>
+/// are special in the checks: they hold every permission. The other roles are a name, a rank, a default data scope and permissions:
 /// <list type="bullet">
 /// <item><b>Fixed</b> roles (<see cref="Fixed"/>) get their permissions from <see cref="RoleCatalog"/> on every start;
 /// nobody edits them and their holders get no per-user grants or denials.</item>
@@ -20,7 +20,11 @@ public static class SystemRoles
     /// </summary>
     public const string SuperAdmin = "SuperAdmin";
 
-    /// <summary>المدير العام: sees every page and report, changes nothing. One account only.</summary>
+    /// <summary>
+    /// المدير العام: absolute authority over the whole system, above the system admins. Fixed by the code (no denial, no
+    /// catalog switch restricts it), one account created by the system, and invisible: neither the account nor the role
+    /// shows to anyone else anywhere (his name reads «الإدارة»).
+    /// </summary>
     public const string GeneralManager = "GeneralManager";
 
     /// <summary>مدير المركز: runs the whole center, except users, roles and permissions.</summary>
@@ -60,12 +64,13 @@ public sealed record RoleDefinition(
 public static class RoleCatalog
 {
     /// <summary>The beneficiary: open a ticket and follow their own tickets.</summary>
-    private static readonly string[] Portal = [Permissions.MyTickets.Create, Permissions.MyTickets.View];
+    /// <summary>Kb.View: the common problems and their solutions shown before (and while) opening a ticket.</summary>
+    private static readonly string[] Portal = [Permissions.MyTickets.Create, Permissions.MyTickets.View, Permissions.Kb.View];
 
     /// <summary>Starting point for the unit staff (the system admin adjusts it per role or per user).</summary>
     private static readonly string[] UnitWork =
     [
-        .. Portal, Permissions.Kb.View,
+        .. Portal,
         Permissions.Tickets.View, Permissions.Tickets.CreateOnBehalf, Permissions.Tickets.Work, Permissions.Tickets.Assign,
         Permissions.Tickets.Escalate, Permissions.Tickets.MarkDuplicate,
         Permissions.FieldVisits.View, Permissions.FieldVisits.Schedule,
@@ -73,12 +78,8 @@ public static class RoleCatalog
         Permissions.Kb.Author,
     ];
 
-    /// <summary>Everything that only reads: every page and report, no action.</summary>
-    private static readonly string[] ViewEverything =
-    [
-        .. PermissionCatalog.All.Select(p => p.Code).Where(c => c.EndsWith(".View", StringComparison.Ordinal) && !c.StartsWith("MyTickets.", StringComparison.Ordinal)),
-        Permissions.Reports.Dashboard, Permissions.Reports.Export,
-    ];
+    /// <summary>Every permission (the checks don't consult it for the general manager: he holds everything).</summary>
+    private static readonly string[] Everything = [.. PermissionCatalog.All.Select(p => p.Code)];
 
     /// <summary>The whole center except users, roles and permissions (those stay with the system admin).</summary>
     private static readonly string[] CenterEverything =
@@ -95,8 +96,8 @@ public static class RoleCatalog
             // The checks never consult it (it holds everything); these are the alerts it subscribes to.
             [Permissions.Alerts.Registrations]),
 
-        new(SystemRoles.GeneralManager, "المدير العام", "مشاهدة كل صفحات النظام وتقاريره دون أي تعديل.",
-            90, DataScope.All, true, ViewEverything),
+        new(SystemRoles.GeneralManager, "المدير العام", "صلاحية مطلقة على كل النظام؛ ثابتة ومخفية.",
+            90, DataScope.All, true, Everything),
 
         new(SystemRoles.CenterManager, "مدير المركز", "يدير المركز بالكامل عدا المستخدمين والأدوار (صلاحيات ثابتة).",
             50, DataScope.Center, true, CenterEverything),
@@ -105,14 +106,14 @@ public static class RoleCatalog
             20, DataScope.Unit, true,
             [
                 .. UnitWork,
-                Permissions.Tickets.Oversee, Permissions.Tickets.ChangePriority, Permissions.Violations.View,
+                Permissions.Tickets.Oversee, Permissions.Tickets.ChangePriority, Permissions.Violations.View, Permissions.SlaExtensions.View,
                 Permissions.FieldVisits.Manage, Permissions.Handovers.Approve, Permissions.Users.View,
             ]),
 
         new(SystemRoles.TechnicalUser, "المستخدم التقني", "يستلم البلاغات ويعالجها ضمن وحدته؛ صلاحياته يحددها مدير النظام.",
             10, DataScope.Unit, true, UnitWork),
 
-        new(SystemRoles.NormalUser, "مستفيد", "يقدّم البلاغ ويتابع بلاغاته فقط.",
+        new(SystemRoles.NormalUser, "مستفيد", "يقدّم البلاغ ويتابع بلاغاته، ويتصفح المشاكل الشائعة وحلولها.",
             0, DataScope.Own, true, Portal),
     ];
 

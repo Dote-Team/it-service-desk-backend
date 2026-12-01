@@ -9,13 +9,16 @@ namespace ServiceDesk.Application.Features.Lookups;
 // ---------------- DTOs ----------------
 
 /// <summary>A common issue. Solution and verification are for staff; requesters get them empty.</summary>
+/// <param name="Priority">"المستوى المعتاد" ("P2 عالٍ"), for staff.</param>
 public record CommonIssueDto(
-    Guid Id, string Title, string? Group, NamedRefLite? Category, string? Solution, string? Verification, int SortOrder, bool IsActive);
+    Guid Id, string Title, string? Group, NamedRefLite? Category, string? Solution, string? Verification, int SortOrder, bool IsActive,
+    NamedRefLite? Priority = null);
 
 public record NamedRefLite(Guid Id, string Name);
 
 public record SaveCommonIssueRequest(
-    string Title, string Solution, string? Verification, string? Group, Guid? CategoryId, int SortOrder = 0, bool IsActive = true);
+    string Title, string Solution, string? Verification, string? Group, Guid? CategoryId, int SortOrder = 0, bool IsActive = true,
+    Guid? PriorityId = null);
 
 public class CommonIssueQuery
 {
@@ -68,7 +71,8 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
         return await query.OrderBy(i => i.Group).ThenBy(i => i.SortOrder).ThenBy(i => i.Title)
             .Select(i => new CommonIssueDto(i.Id, i.Title, i.Group,
                 i.Category == null ? null : new NamedRefLite(i.Category.Id, i.Category.Name),
-                showSolution ? i.Solution : null, showSolution ? i.Verification : null, i.SortOrder, i.IsActive))
+                showSolution ? i.Solution : null, showSolution ? i.Verification : null, i.SortOrder, i.IsActive,
+                !showSolution || i.Priority == null ? null : new NamedRefLite(i.Priority.Id, i.Priority.Code + " " + i.Priority.Name)))
             .ToListAsync(ct);
     }
 
@@ -78,7 +82,8 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
         return await db.CommonIssues.AsNoTracking().Where(i => i.Id == id && (i.IsActive || Manages))
                    .Select(i => new CommonIssueDto(i.Id, i.Title, i.Group,
                        i.Category == null ? null : new NamedRefLite(i.Category.Id, i.Category.Name),
-                       showSolution ? i.Solution : null, showSolution ? i.Verification : null, i.SortOrder, i.IsActive))
+                       showSolution ? i.Solution : null, showSolution ? i.Verification : null, i.SortOrder, i.IsActive,
+                       !showSolution || i.Priority == null ? null : new NamedRefLite(i.Priority.Id, i.Priority.Code + " " + i.Priority.Name)))
                    .FirstOrDefaultAsync(ct)
                ?? throw new NotFoundException("المشكلة الشائعة", id);
     }
@@ -86,6 +91,7 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
     public async Task<CommonIssueDto> CreateAsync(SaveCommonIssueRequest r, CancellationToken ct)
     {
         await EnsureCategoryAsync(r.CategoryId, ct);
+        await EnsurePriorityAsync(r.PriorityId, ct);
         var issue = new CommonIssue { CreatedAt = clock.GetUtcNow().UtcDateTime };
         Apply(issue, r);
         db.CommonIssues.Add(issue);
@@ -97,6 +103,7 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
     {
         var issue = await db.CommonIssues.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("المشكلة الشائعة", id);
         await EnsureCategoryAsync(r.CategoryId, ct);
+        await EnsurePriorityAsync(r.PriorityId, ct);
         Apply(issue, r);
         issue.UpdatedAt = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
@@ -110,6 +117,7 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
         issue.Verification = string.IsNullOrWhiteSpace(r.Verification) ? null : r.Verification.Trim();
         issue.Group = string.IsNullOrWhiteSpace(r.Group) ? null : r.Group.Trim();
         issue.CategoryId = r.CategoryId;
+        issue.PriorityId = r.PriorityId;
         issue.SortOrder = r.SortOrder;
         issue.IsActive = r.IsActive;
         issue.SearchText = SearchTextOf(issue);
@@ -117,6 +125,12 @@ public class CommonIssueService(IAppDbContext db, ICurrentUser me, TimeProvider 
 
     public static string SearchTextOf(CommonIssue i) =>
         ArabicText.Normalize(string.Join("\n", i.Title, i.Group, i.Solution, i.Verification));
+
+    private async Task EnsurePriorityAsync(Guid? priorityId, CancellationToken ct)
+    {
+        if (priorityId is not null && !await db.Priorities.AnyAsync(p => p.Id == priorityId, ct))
+            throw RequestValidationException.For("priorityId", "الأولوية غير موجودة.");
+    }
 
     private async Task EnsureCategoryAsync(Guid? categoryId, CancellationToken ct)
     {

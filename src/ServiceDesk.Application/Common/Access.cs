@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using ServiceDesk.Domain.Constants;
 using ServiceDesk.Domain.Entities;
@@ -28,6 +28,10 @@ public sealed record AccessProfile(
     /// <summary>The permissions actually held (all of them for the super admin).</summary>
     public IReadOnlyCollection<string> Effective =>
         IsSuperAdmin ? PermissionCatalog.All.Select(p => p.Code).ToList() : Permissions.OrderBy(p => p).ToList();
+
+    /// <summary>المدير العام: absolute authority over the whole system (above the system admins), fixed by the code,
+    /// and an account nobody else ever sees.</summary>
+    public bool IsGeneralManager => RoleCode == SystemRoles.GeneralManager;
 }
 
 public interface IAccessResolver
@@ -46,8 +50,13 @@ public interface IAccessResolver
 public sealed class AccessCacheGeneration
 {
     private long _value;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _users = new();
     public long Value => Interlocked.Read(ref _value);
     public void Bump() => Interlocked.Increment(ref _value);
+
+    /// <summary>Per-user version: a profile loaded before a change is cached under the old version and never read again.</summary>
+    public long UserVersion(Guid userId) => _users.GetValueOrDefault(userId);
+    public void BumpUser(Guid userId) => _users.AddOrUpdate(userId, 1, (_, v) => v + 1);
 }
 
 public class AccessResolver(IAppDbContext db, IMemoryCache cache, AccessCacheGeneration generation) : IAccessResolver
@@ -57,6 +66,8 @@ public class AccessResolver(IAppDbContext db, IMemoryCache cache, AccessCacheGen
 
     public async Task<AccessProfile?> GetAsync(Guid userId, CancellationToken ct)
     {
+        // The key is taken BEFORE loading: if the user changes while we load, Forget bumps the version and this
+        // (possibly stale) profile lands under a key nobody reads any more.
         var key = Key(userId);
         if (cache.TryGetValue(key, out AccessProfile? cached)) return cached;
         var profile = await LoadAsync(userId, ct);
@@ -64,11 +75,15 @@ public class AccessResolver(IAppDbContext db, IMemoryCache cache, AccessCacheGen
         return profile;
     }
 
-    public void Forget(Guid userId) => cache.Remove(Key(userId));
+    public void Forget(Guid userId)
+    {
+        cache.Remove(Key(userId));
+        generation.BumpUser(userId);
+    }
 
     public void ForgetAll() => generation.Bump();
 
-    private string Key(Guid userId) => $"access:{generation.Value}:{userId:N}";
+    private string Key(Guid userId) => $"access:{generation.Value}:{userId:N}:{generation.UserVersion(userId)}";
 
     private async Task<AccessProfile?> LoadAsync(Guid userId, CancellationToken ct)
     {
@@ -83,6 +98,14 @@ public class AccessResolver(IAppDbContext db, IMemoryCache cache, AccessCacheGen
             })
             .FirstOrDefaultAsync(ct);
         if (user is null || user.Status != UserStatus.Active) return null;
+
+        if (user.Role?.Name == SystemRoles.GeneralManager)
+        {
+            // Absolute and fixed: every permission, every record, whatever the catalog, the role or anyone's denials say.
+            return new AccessProfile(user.Id, user.Role.Name, user.Role.DisplayName, user.Role.Rank, IsSuperAdmin: true,
+                IsProtected: true, user.UnitId, DataScope.All,
+                PermissionCatalog.All.Select(p => p.Code).ToHashSet(StringComparer.Ordinal));
+        }
 
         var isAdminRole = user.Role?.Name == SystemRoles.SuperAdmin;
         var permissions = new HashSet<string>(StringComparer.Ordinal);
@@ -105,7 +128,10 @@ public class AccessResolver(IAppDbContext db, IMemoryCache cache, AccessCacheGen
         if (isAdminRole && user.IsProtected) denied.Clear(); // the primary admin is never restricted
         permissions.ExceptWith(denied);
         // Unrestricted: every check passes (incl. the sensitive ones). A restricted admin goes through the checks.
-        var isSuperAdmin = isAdminRole && denied.Count == 0;
+        // Any denial restricts, even of a permission switched off meanwhile (switching it off must not set him free).
+        var restricted = denied.Count > 0 || (isAdminRole && !user.IsProtected
+            && await db.UserPermissions.AnyAsync(up => up.UserId == userId && up.Effect == PermissionEffect.Deny, ct));
+        var isSuperAdmin = isAdminRole && !restricted;
 
         var scope = isSuperAdmin ? DataScope.All : user.DataScopeOverride ?? user.Role?.DefaultDataScope ?? DataScope.Own;
         return new AccessProfile(user.Id, user.Role?.Name, user.Role?.DisplayName, user.Role?.Rank ?? 0, isSuperAdmin,
@@ -120,8 +146,10 @@ public static class AccessQueries
     /// technicians, shift staff and who receives an alert. Alerts pass <paramref name="includeSuperAdmin"/> = false so
     /// the super admin only gets the alerts its role subscribes to.
     /// </summary>
+    /// <remarks>Never the general manager: his account shows in no picker, shift or alert list.</remarks>
     public static IQueryable<AppUser> UsersHolding(this IAppDbContext db, string code, bool includeSuperAdmin = true) =>
         db.Users.Where(u => u.Status == UserStatus.Active
+            && !u.UserRoles.Any(ur => ur.Role.Name == SystemRoles.GeneralManager)
             && ((includeSuperAdmin && u.UserRoles.Any(ur => ur.Role.Name == SystemRoles.SuperAdmin)
                  && !u.Permissions.Any(p => p.Permission.Code == code && p.Effect == PermissionEffect.Deny))
                 || (db.Permissions.Any(p => p.Code == code && p.IsActive)
@@ -159,18 +187,20 @@ public class DataScopeFilter(IAppDbContext db, ICurrentUser me) : IDataScope
             case DataScope.Unit when dep is not null:
                 // The unit's own team work, its people's requests, tickets routed or escalated to it, and the shared
                 // queue of new tickets nobody has routed or taken yet (so no ticket waits unseen).
+                // Written for the database: the unit's people as one id subquery (not three user joins) and
+                // closed_at instead of a join to the statuses. An escalation routes the ticket to its target unit or
+                // person, so "escalated to us" is the assigned unit / assignee clause.
+                var members = db.Users.Where(u => u.UnitId == dep).Select(u => u.Id);
                 return q.Where(t => t.AssignedUnitId == dep
-                    || (t.AssignedUnitId == null && t.OwnerId == null && t.AssigneeId == null && !t.Status.IsClosed)
-                    || t.Requester.UnitId == dep
-                    || (t.Owner != null && t.Owner.UnitId == dep)
-                    || (t.Assignee != null && t.Assignee.UnitId == dep)
+                    || (t.AssignedUnitId == null && t.OwnerId == null && t.AssigneeId == null && t.ClosedAt == null)
                     || t.OwnerId == userId || t.AssigneeId == userId || t.RequesterId == userId
-                    || db.Escalations.Any(e => e.TicketId == t.Id && e.AcceptedAt == null
-                                              && (e.ToUserId == userId || e.ToUnitId == dep)));
+                    || members.Contains(t.RequesterId)
+                    || (t.OwnerId != null && members.Contains(t.OwnerId.Value))
+                    || (t.AssigneeId != null && members.Contains(t.AssigneeId.Value)));
             case DataScope.Unit or DataScope.Assigned:
                 return q.Where(t => t.OwnerId == userId || t.AssigneeId == userId || t.RequesterId == userId
-                    || db.Escalations.Any(e => e.TicketId == t.Id && e.AcceptedAt == null
-                                              && (e.ToUserId == userId || (dep != null && e.ToUnitId == dep))));
+                    || (t.ClosedAt == null && dep != null && t.AssignedUnitId == dep
+                        && db.Escalations.Any(e => e.TicketId == t.Id && e.AcceptedAt == null && e.ToUnitId == dep)));
             default:
                 return q.Where(t => t.RequesterId == userId);
         }

@@ -18,7 +18,7 @@ public sealed class TicketAnalysisWorker(TicketAnalysisQueue queue, IServiceScop
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<ITicketAssistant>().AnalyzeNewTicketAsync(ticketId, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Background analysis failed for ticket {TicketId}", ticketId);
             }

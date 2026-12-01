@@ -49,9 +49,10 @@ unit = {u["name"]: u["id"] for u in units if u["isActive"]}
 
 s, roles = call("GET", "/api/roles", admin)
 codes = {r["code"]: r for r in roles}
-check("roles = six core roles", set(codes) >= {"SuperAdmin", "GeneralManager", "CenterManager", "UnitManager", "TechnicalUser", "NormalUser"}
+check("roles = the core roles (the general manager's is hidden)", set(codes) >= {"SuperAdmin", "CenterManager", "UnitManager", "TechnicalUser", "NormalUser"}
+      and "GeneralManager" not in codes
       and not {"SystemsSpecialist", "FieldTechnician", "DepartmentManager"} & set(codes), list(codes))
-check("fixed flags", codes["GeneralManager"]["isFixed"] and codes["CenterManager"]["isFixed"] and codes["NormalUser"]["isFixed"]
+check("fixed flags", codes["CenterManager"]["isFixed"] and codes["NormalUser"]["isFixed"]
       and not codes["UnitManager"]["isFixed"] and not codes["TechnicalUser"]["isFixed"], {k: v.get("isFixed") for k, v in codes.items()})
 
 
@@ -98,23 +99,24 @@ check("profiles carry unit, no userType", T["uu_p"]["unit"]["name"] == "الفن
 check("beneficiary profile carries organization, no unit", T["ben_p"]["organization"] and not T["ben_p"]["unit"], T["ben_p"])
 
 gp = set(T["gm_p"]["access"]["permissions"])
-check("GM: only view permissions", all(p.endswith(".View") or p in ("Reports.Dashboard", "Reports.Export") for p in gp) and "Users.View" in gp, sorted(gp))
+check("GM: every permission, all data", T["gm_p"]["access"]["isSuperAdmin"] and T["gm_p"]["access"]["dataScope"] == "All"
+      and {"Users.View", "Tickets.Work", "Settings.Manage"} <= gp, sorted(gp))
 check("GM data scope All", T["gm_p"]["access"]["dataScope"] == "All")
 cp = set(T["cm_p"]["access"]["permissions"])
 check("CM: everything but users/roles/permissions", not any(p.startswith(("Users.", "Roles.", "Permissions.")) for p in cp)
       and {"Tickets.Work", "Units.Manage", "Settings.Manage", "Registrations.Approve"} <= cp, sorted(cp))
 bp = set(T["ben_p"]["access"]["permissions"])
-check("beneficiary: only MyTickets", bp == {"MyTickets.Create", "MyTickets.View"} and T["ben_p"]["access"]["portalOnly"], bp)
+check("beneficiary: MyTickets + the problem board (Kb.View)", bp == {"MyTickets.Create", "MyTickets.View", "Kb.View"} and T["ben_p"]["access"]["portalOnly"], bp)
 check("unit scopes", T["um_p"]["access"]["dataScope"] == "Unit" and T["uu_p"]["access"]["dataScope"] == "Unit")
 
-# GM: view-only enforced
+# GM: absolute authority
 s, _ = call("GET", "/api/admin/users", T["gm"]); check("GM sees users", s == 200, s)
 s, _ = call("GET", "/api/tickets", T["gm"]); check("GM sees tickets", s == 200, s)
 s, _ = call("GET", "/api/admin/permissions/matrix", T["gm"]); check("GM sees permission matrix", s == 200, s)
 s, _ = call("POST", "/api/admin/users", T["gm"], {"userName": f"x_{sfx}", "email": f"x_{sfx}@t.local", "fullName": "x", "phoneNumber": None, "password": PW, "role": "NormalUser", "unitId": None, "organizationId": None, "location": None})
-check("GM cannot create users", s == 403, s)
+check("GM may create users (no permission refusal)", s != 403, s)
 s, _ = call("PUT", f"/api/units/{unit['الكور']}", T["gm"], {"name": "الكور", "parentId": None, "isSpecialist": True, "location": None, "isActive": True})
-check("GM cannot edit units", s == 403, s)
+check("GM edits units", s == 200, s)
 
 # CM: no users
 s, _ = call("GET", "/api/admin/users", T["cm"]); check("CM cannot list users", s == 403, s)
@@ -145,7 +147,8 @@ s, t = call("POST", "/api/me/tickets", T["ben"], {"description": "الطابعة
                                                    "location": None, "contactPhone": None, "categoryId": None, "errorCode": None,
                                                    "firstSeenAt": None, "isRecurring": False, "whatChanged": None})
 check("beneficiary opens ticket", s in (200, 201), (s, t))
-s, _ = call("GET", "/api/kb", T["ben"]); check("beneficiary has no KB", s == 403, s)
+s, _ = call("GET", "/api/kb", T["ben"]); check("beneficiary reads the problem board", s == 200, s)
+s, _ = call("GET", "/api/kb/manage", T["ben"]); check("beneficiary can't manage the KB", s == 403, s)
 s, _ = call("GET", "/api/tickets", T["ben"]); check("beneficiary has no staff board", s == 403, s)
 s, mine = call("GET", "/api/me/tickets", T["ben"]); check("beneficiary follows own ticket", s == 200 and mine["totalCount"] >= 1, s)
 tid = t["id"]

@@ -43,6 +43,8 @@ public class UserAdminService(
     IAccessResolver access,
     IDataScope scope,
     ISecurityEvents events,
+    INotifier notifier,
+    IHiddenAccounts hidden,
     TimeProvider clock) : IUserAdminService
 {
     public async Task<IReadOnlyList<RegistrationItem>> GetRegistrationsAsync(UserStatus? status, CancellationToken ct)
@@ -50,6 +52,7 @@ public class UserAdminService(
         // Self-registered beneficiaries: they belong to an organization.
         var query = db.Users.AsNoTracking().Where(u => u.OrganizationId != null);
         if (status is not null) query = query.Where(u => u.Status == status);
+        var mask = await hidden.MaskAsync(ct);
 
         return await query
             .OrderBy(u => u.Status == UserStatus.Pending ? 0 : 1)
@@ -58,7 +61,7 @@ public class UserAdminService(
                 u.Id, u.FullName, u.UserName!, u.Email, u.PhoneNumber,
                 u.Organization != null ? u.Organization.Name : null,
                 u.Status, u.CreatedAt, u.ApprovedAt,
-                u.ApprovedBy != null ? u.ApprovedBy.FullName : null,
+                u.ApprovedBy != null ? (u.ApprovedById == mask ? HiddenAccounts.Label : u.ApprovedBy.FullName) : null,
                 u.RejectionReason))
             .ToListAsync(ct);
     }
@@ -70,6 +73,8 @@ public class UserAdminService(
         user.ApprovedById = currentUser.RequireUserId();
         user.ApprovedAt = Now;
         user.RejectionReason = null;
+        notifier.Notify(user.Id, NotificationType.AccountUpdated,
+            "مرحباً بك! اعتُمد حسابك ويمكنك الآن تقديم البلاغات ومتابعتها حتى حلها، وسيصلك إشعار عند كل تحديث.");
         await db.SaveChangesAsync(ct);
         Forget(user.Id);
     }
@@ -85,13 +90,16 @@ public class UserAdminService(
         Forget(user.Id);
     }
 
+    /// <remarks>The general manager's account is in no list, not even his own view of it.</remarks>
     public Task<PagedResult<UserListItem>> GetUsersAsync(UserQuery q, CancellationToken ct) =>
-        ListUsersAsync(scope.Users(db.Users.AsNoTracking()), q, ct);
+        ListUsersAsync(scope.Users(db.Users.AsNoTracking())
+            .Where(u => !u.UserRoles.Any(r => r.Role.Name == SystemRoles.GeneralManager)), q, ct);
 
     /// <summary>Requesters = normal users (internal or external).</summary>
     public Task<PagedResult<UserListItem>> GetRequestersAsync(UserQuery q, CancellationToken ct) =>
         ListUsersAsync(
-            scope.Users(db.Users.AsNoTracking()).Where(u => u.UserRoles.Any(r => r.Role.Name == SystemRoles.NormalUser)),
+            // Beneficiaries have no unit: a unit scope must not hide them from the staff who open tickets for them.
+            db.Users.AsNoTracking().Where(u => u.Status == UserStatus.Active && u.UserRoles.Any(r => r.Role.Name == SystemRoles.NormalUser)),
             q, ct);
 
     public Task<PagedResult<UserListItem>> GetSupportStaffAsync(UserQuery q, CancellationToken ct)
@@ -159,8 +167,17 @@ public class UserAdminService(
             CreatedAt = Now,
         };
 
-        (await userManager.CreateAsync(user, request.Password)).ThrowIfFailed();
-        (await userManager.AddToRoleAsync(user, role.Name!)).ThrowIfFailed();
+        // The account and its role are created together: never an account left without a role.
+        await db.InTransactionAsync(async () =>
+        {
+            (await userManager.CreateAsync(user, request.Password)).ThrowIfFailed();
+            (await userManager.AddToRoleAsync(user, role.Name!)).ThrowIfFailed();
+            notifier.Notify(user.Id, NotificationType.AccountUpdated, role.Name == SystemRoles.NormalUser
+                ? "مرحباً بك في مكتب خدمة تقنية المعلومات. من هنا تقدّم بلاغك وتتابعه حتى الحل، وتصلك الإشعارات عند كل تحديث."
+                : $"مرحباً بك في مكتب خدمة تقنية المعلومات. أُنشئ حسابك بدور «{role.DisplayName}».");
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
         return await GetProfileUnscopedAsync(user.Id, ct);
     }
 
@@ -174,7 +191,7 @@ public class UserAdminService(
         var statusChanged = user.Status != request.Status;
         var unitChanged = user.UnitId != request.UnitId;
 
-        if (user.Id == actor.UserId || user.IsProtected)
+        if (user.Id == actor.UserId || (user.IsProtected && !actor.IsGeneralManager))
         {
             // Own account (or the protected super admin): contact details only — never role, status or unit.
             if (user.Id != actor.UserId)
@@ -185,6 +202,8 @@ public class UserAdminService(
         else
         {
             AccessPolicy.EnsureCanManageUser(actor, user, currentRole?.Rank ?? 0, scope.CanSeeUser(user));
+            if (roleChanged && user.IsProtected)
+                throw new ForbiddenException("دور حساب مدير النظام الأساسي ثابت.", "protected_account");
             if (roleChanged)
             {
                 if (currentRole is not null && SystemRoles.Single.Contains(currentRole.Name!))
@@ -194,11 +213,30 @@ public class UserAdminService(
             }
             if (statusChanged && !actor.Has(Permissions.Users.Disable))
                 throw new ForbiddenException("تغيير حالة الحساب يحتاج صلاحية إيقاف وتفعيل الحسابات.", "permission_required");
+            // Registration requests are approved or rejected on their own screen (recording who approved them);
+            // the edit form only switches an account between active and suspended.
+            if (statusChanged && (user.Status is UserStatus.Pending or UserStatus.Rejected
+                                  || request.Status is not (UserStatus.Active or UserStatus.Suspended)))
+                throw new ConflictException("هذا حساب طلب تسجيل؛ يُعتمد أو يُرفض من شاشة اعتماد المستفيدين.", "registration_account");
             if (unitChanged) UnitFor(actor, request.UnitId);
         }
         EnsurePlacement(newRole, request.UnitId, request.OrganizationId);
         await ValidateReferencesAsync(request.UnitId, request.OrganizationId, ct);
 
+        try
+        {
+            await db.InTransactionAsync(() => ApplyUpdateAsync(user, request, currentRole, newRole, roleChanged, statusChanged, actor, ct), ct);
+        }
+        finally
+        {
+            Forget(user.Id); // whatever happened, the next request reloads this user's access
+        }
+        return await GetProfileUnscopedAsync(userId, ct);
+    }
+
+    private async Task<bool> ApplyUpdateAsync(AppUser user, UpdateUserRequest request, AppRole? currentRole, AppRole newRole,
+        bool roleChanged, bool statusChanged, AccessProfile actor, CancellationToken ct)
+    {
         user.FullName = request.FullName.Trim();
         user.PhoneNumber = request.PhoneNumber?.Trim();
         user.UnitId = request.UnitId;
@@ -225,6 +263,8 @@ public class UserAdminService(
             }
             events.Record("Access", user.Id.ToString(), "RoleChanged",
                 new { from = currentRole?.Name, to = newRole.Name }, actor.UserId);
+            notifier.Notify(user.Id, NotificationType.AccountUpdated,
+                $"تغيّر دورك في النظام إلى «{newRole.DisplayName}». قد تتغير الصفحات والإجراءات المتاحة لك.");
             await db.SaveChangesAsync(ct);
         }
 
@@ -233,10 +273,12 @@ public class UserAdminService(
         if (statusChanged || roleChanged)
             (await userManager.UpdateSecurityStampAsync(user)).ThrowIfFailed();
         if (statusChanged && request.Status != UserStatus.Active)
+        {
             await RevokeSessionsAsync(user, "user_suspended", ct);
-        Forget(user.Id);
-
-        return await GetProfileUnscopedAsync(userId, ct);
+            await ReleaseOpenTicketsAsync(user, actor.UserId, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        return true;
     }
 
     public async Task ResetPasswordAsync(Guid userId, ResetPasswordRequest request, CancellationToken ct)
@@ -247,6 +289,9 @@ public class UserAdminService(
         await userManager.SetLockoutEndDateAsync(user, null);
         await userManager.ResetAccessFailedCountAsync(user);
         await RevokeSessionsAsync(user, "password_reset", ct);
+        notifier.Notify(user.Id, NotificationType.AccountUpdated,
+            "أُعيد تعيين كلمة مرور حسابك من الإدارة. إن لم تطلب ذلك فتواصل مع مدير النظام فوراً.");
+        await db.SaveChangesAsync(ct);
         Forget(user.Id); // the reset rotated the security stamp
     }
 
@@ -267,18 +312,76 @@ public class UserAdminService(
         var target = active ? UserStatus.Active : UserStatus.Suspended;
         if (user.Status != target)
         {
-            user.Status = target;
-            (await userManager.UpdateAsync(user)).ThrowIfFailed();
-            (await userManager.UpdateSecurityStampAsync(user)).ThrowIfFailed();
-            if (!active) await RevokeSessionsAsync(user, "user_suspended", ct);
-            events.Record("Access", user.Id.ToString(), active ? "UserEnabled" : "UserDisabled", new { user = user.UserName }, actor.UserId);
-            await db.SaveChangesAsync(ct);
-            Forget(user.Id);
+            try
+            {
+                await db.InTransactionAsync(async () =>
+                {
+                    user.Status = target;
+                    (await userManager.UpdateAsync(user)).ThrowIfFailed();
+                    (await userManager.UpdateSecurityStampAsync(user)).ThrowIfFailed();
+                    if (!active)
+                    {
+                        await RevokeSessionsAsync(user, "user_suspended", ct);
+                        await ReleaseOpenTicketsAsync(user, actor.UserId, ct);
+                    }
+                    events.Record("Access", user.Id.ToString(), active ? "UserEnabled" : "UserDisabled", new { user = user.UserName }, actor.UserId);
+                    if (active)
+                        notifier.Notify(user.Id, NotificationType.AccountUpdated, "أُعيد تفعيل حسابك. مرحباً بعودتك.");
+                    await db.SaveChangesAsync(ct);
+                    return true;
+                }, ct);
+            }
+            finally
+            {
+                Forget(user.Id);
+            }
         }
         return await GetProfileUnscopedAsync(userId, ct);
     }
 
     // ---------------- Helpers ----------------
+
+    /// <summary>
+    /// A suspended account can't work: its open tickets go back to their unit's queue (or to the owner, when the
+    /// suspended user only executed them) so nothing stays stuck in its name; the unit managers are told.
+    /// </summary>
+    private async Task ReleaseOpenTicketsAsync(AppUser user, Guid actorId, CancellationToken ct)
+    {
+        var tickets = await db.Tickets.Include(t => t.Status)
+            .Where(t => !t.Status.IsClosed && (t.OwnerId == user.Id || t.AssigneeId == user.Id)).ToListAsync(ct);
+        if (tickets.Count == 0) return;
+        var transferred = await db.TicketStatuses.FirstAsync(s => s.Code == TicketStatusCodes.Transferred, ct);
+        foreach (var t in tickets)
+        {
+            if (t.OwnerId == user.Id) t.OwnerId = null;
+            if (t.AssigneeId == user.Id) t.AssigneeId = t.OwnerId; // back to the owner, or to nobody (the unit's queue)
+            var requeued = t.AssigneeId is null;
+            if (requeued && t.Status.Code is TicketStatusCodes.InProgress or TicketStatusCodes.FieldVisit)
+            {
+                db.TicketUpdates.Add(new TicketUpdate
+                {
+                    TicketId = t.Id, UpdateType = TicketUpdateType.StatusChange, AuthorId = actorId, VisibleToRequester = false,
+                    OldStatusId = t.StatusId, NewStatusId = transferred.Id, CreatedAt = Now,
+                    Body = $"أُوقف حساب {user.FullName}؛ أُعيدت التذكرة إلى قائمة الوحدة لاستلامها.",
+                });
+                t.Status = transferred;
+                t.StatusId = transferred.Id;
+            }
+            else
+            {
+                db.TicketUpdates.Add(new TicketUpdate
+                {
+                    TicketId = t.Id, UpdateType = TicketUpdateType.System, AuthorId = actorId, VisibleToRequester = false, CreatedAt = Now,
+                    Body = requeued ? $"أُوقف حساب {user.FullName}؛ التذكرة بلا مستلم الآن." : $"أُوقف حساب {user.FullName}؛ عاد التنفيذ إلى مالك التذكرة.",
+                });
+            }
+            var managers = await db.Users.Where(u => u.Status == UserStatus.Active && u.UnitId == t.AssignedUnitId
+                    && u.UserRoles.Any(r => r.Role.Name == SystemRoles.UnitManager)).Select(u => u.Id).ToListAsync(ct);
+            if (t.AssigneeId is { } back) managers.Add(back);
+            notifier.Notify(managers.Distinct(), NotificationType.TicketAssigned,
+                $"أُوقف حساب {user.FullName}؛ التذكرة #{t.TicketNumber} «{t.Title}» " + (requeued ? "بانتظار من يستلمها." : "عادت إلى مالكها."), t.Id);
+        }
+    }
 
     private async Task<AppUser> LoadManageableAsync(Guid userId, CancellationToken ct)
     {
@@ -296,7 +399,10 @@ public class UserAdminService(
     private async Task<AppRole> FindRoleAsync(string code, CancellationToken ct)
     {
         var normalized = code.Trim().ToUpperInvariant();
-        return await db.Roles.FirstOrDefaultAsync(r => r.NormalizedName == normalized, ct)
+        // The general manager's role is invisible to everyone but him (it is never given from this screen).
+        var gmRole = currentUser.Access?.IsGeneralManager == true;
+        return await db.Roles.FirstOrDefaultAsync(r => r.NormalizedName == normalized
+                                                       && (gmRole || r.Name != SystemRoles.GeneralManager), ct)
                ?? throw RequestValidationException.For("role", "الدور غير معروف.");
     }
 

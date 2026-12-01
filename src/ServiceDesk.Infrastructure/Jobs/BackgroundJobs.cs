@@ -20,8 +20,8 @@ public class JobOptions
     public string SlaMonitorCron { get; set; } = "* * * * *";      // every minute
     public string AutoCloseCron { get; set; } = "*/15 * * * *";   // every 15 minutes
     public string MaintenanceCron { get; set; } = "30 0 * * *";   // daily 00:30 UTC
-    public string AiIndexCron { get; set; } = "*/5 * * * *";
-    public string PickupViolationsCron { get; set; } = "* * * * *"; // every minute: مخالفات الاستلام      // every 5 minutes: vectors for the smart features
+    public string AiIndexCron { get; set; } = "*/5 * * * *";       // every 5 minutes: vectors for the smart features
+    public string PickupViolationsCron { get; set; } = "* * * * *"; // every minute: مخالفات الاستلام
 
     /// <summary>
     /// Create/upgrade the "hangfire" schema at start-up. Needs schema rights (db_ddladmin); in production run once with it,
@@ -85,7 +85,8 @@ public static class BackgroundJobs
     }
 }
 
-// Thin Hangfire entry points. Overlapping runs are skipped instead of queued.
+// Thin Hangfire entry points. A run that starts while the previous one still holds the lock waits up to the timeout,
+// then fails (no retry); the next scheduled run picks up the work.
 
 public class SlaMonitorJob(ISlaMonitor monitor)
 {

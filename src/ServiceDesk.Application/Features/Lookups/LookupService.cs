@@ -136,6 +136,10 @@ public class LookupService(IAppDbContext db, ICurrentUser currentUser, TimeProvi
         var d = await db.Units.FindAsync([id], ct) ?? throw new NotFoundException("الوحدة", id);
         if (await IsAncestorOrSelfAsync((p, t) => db.Units.Where(x => x.Id == p).Select(x => x.ParentId).FirstOrDefaultAsync(t), r.ParentId, id, ct))
             throw RequestValidationException.For("parentId", "لا يمكن أن تكون الوحدة أباً لنفسها أو لأحد آبائها.");
+        // The intake unit receives every new ticket: switching it off would silently stop routing and pickup checks.
+        if (!r.IsActive && d.IsActive
+            && await db.SystemSettings.AnyAsync(s => s.Key == SettingKeys.IntakeUnitId && s.Value == id.ToString(), ct))
+            throw new BusinessRuleException("هذه وحدة استقبال البلاغات؛ غيّر وحدة الاستقبال من الإعدادات قبل إيقافها.", "intake_unit");
         await ApplyAsync(d, r, ct);
         await db.SaveChangesAsync(ct);
         return ToDto(d);
@@ -218,7 +222,9 @@ public class LookupService(IAppDbContext db, ICurrentUser currentUser, TimeProvi
     // ---------- Read-only ----------
 
     public async Task<IReadOnlyList<RoleDto>> GetRolesAsync(CancellationToken ct) =>
-        await db.Roles.AsNoTracking().OrderByDescending(r => r.Rank).ThenBy(r => r.Name)
+        // The general manager's role is shown to nobody.
+        await db.Roles.AsNoTracking().Where(r => r.Name != SystemRoles.GeneralManager)
+            .OrderByDescending(r => r.Rank).ThenBy(r => r.Name)
             .Select(r => new RoleDto(r.Id, r.Name!, r.DisplayName, r.TierLevel, r.Rank, r.IsSystem, r.UserRoles.Count())).ToListAsync(ct);
 
     public async Task<IReadOnlyList<ShiftDto>> GetShiftsAsync(CancellationToken ct) =>
@@ -235,7 +241,13 @@ public class LookupService(IAppDbContext db, ICurrentUser currentUser, TimeProvi
     {
         var s = await db.SystemSettings.FindAsync([key], ct) ?? throw new NotFoundException("الإعداد", key);
         var value = r.Value.Trim();
-        ValidateSetting(key, value);
+        if (key == SettingKeys.IntakeUnitId)
+        {
+            // The unit every new ticket lands in: an active unit's id.
+            if (!Guid.TryParse(value, out var unitId) || !await db.Units.AnyAsync(u => u.Id == unitId && u.IsActive, ct))
+                throw RequestValidationException.For("value", "اختر وحدة فعّالة لاستقبال البلاغات.");
+        }
+        else ValidateSetting(key, value);
         s.Value = value;
         s.UpdatedById = currentUser.UserId;
         s.UpdatedAt = clock.GetUtcNow().UtcDateTime;

@@ -11,11 +11,12 @@ namespace ServiceDesk.Api.Controllers;
 public class NotificationsController(INotificationService notifications) : ControllerBase
 {
     /// <summary>إشعاراتي</summary>
-    /// <remarks>إشعارات المستخدم الحالي مع تقسيم صفحات. unreadOnly=true يعرض غير المقروءة فقط.<br/>الصلاحية: أي مستخدم مسجّل الدخول.</remarks>
+    /// <remarks>إشعارات المستخدم الحالي مع تقسيم صفحات. unreadOnly=true يعرض غير المقروءة فقط، وtype (يتكرر) يحصرها بأنواع.<br/>الصلاحية: أي مستخدم مسجّل الدخول.</remarks>
     [HttpGet]
     public Task<PagedResult<NotificationDto>> Get([FromQuery] bool unreadOnly = false, [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
-        notifications.GetMineAsync(unreadOnly, page, pageSize, ct);
+        [FromQuery] int pageSize = 20, [FromQuery(Name = "type")] ServiceDesk.Domain.Enums.NotificationType[]? types = null,
+        CancellationToken ct = default) =>
+        notifications.GetMineAsync(unreadOnly, page, pageSize, ct, types);
 
     /// <summary>عدد الإشعارات غير المقروءة</summary>
     /// <remarks>الرقم اللي يظهر على أيقونة الجرس.<br/>الصلاحية: أي مستخدم مسجّل الدخول.</remarks>

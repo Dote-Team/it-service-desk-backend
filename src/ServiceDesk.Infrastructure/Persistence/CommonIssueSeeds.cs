@@ -5,6 +5,26 @@ internal static class CommonIssueSeeds
 {
     public sealed record Seed(string Group, string Category, string Title, string Solution, string Verification);
 
+    /// <summary>"المستوى المعتاد" by title (slide 9): a switch fault that cuts many users off is P1; one port or a degraded
+    /// but working switch is P2/P3. Filled in only while empty: admins' edits stay.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TypicalLevels = new Dictionary<string, string>
+    {
+        ["توقف منفذ السويتش عن إعطاء طاقة (PoE Failure)"] = "P2",
+        ["حدوث حلقة في الشبكة (Switching Loop / Broadcast Storm)"] = "P1",
+        ["بطء شديد في نقل البيانات على منفذ معين (Port Speed/Duplex Mismatch)"] = "P3",
+        ["امتلاء جدول الـ MAC Address Table في السويتش"] = "P2",
+        ["توقف السويتش عن الاستجابة تماماً (Switch Freeze / Hang)"] = "P1",
+        ["خطأ في إعدادات الـ VLAN على منفذ الوصول"] = "P2",
+        ["توقف النظام أو تعطل البرمجية الثابتة (Firmware Crash)"] = "P1",
+        ["امتلاء ذاكرة التخزين المؤقت (Buffer Overflow) في السويتش"] = "P3",
+        ["توقف بروتوكول الربط الشجري وحظر منفذ رئيسي (STP Blocked Port غير متوقع)"] = "P1",
+        ["أعطال في كروت التوسعة أو منافذ الربط (Line Cards / Expansion Modules)"] = "P1",
+        ["فقدان إعدادات السويتش بعد انقطاع الكهرباء (Config Loss)"] = "P1",
+        ["مشكلة في تفعيل حزم البيانات الكبيرة (Jumbo Frames Mismatch)"] = "P3",
+        ["أعطال في مراوح التبريد الداخلية للسويتش"] = "P3",
+        ["مشكلة في وحدات الطاقة المزدوجة (Redundant Power Supply Failure)"] = "P3",
+    };
+
     private const string Switch = "السويتش";
     private const string Network = "الشبكة والإنترنت";
 

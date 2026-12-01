@@ -26,6 +26,10 @@ public class Ticket : Entity, IHasTimestamps
     /// <summary>The common issue the requester picked (المشاكل الشائعة), if any.</summary>
     public Guid? CommonIssueId { get; set; }
     public CommonIssue? CommonIssue { get; set; }
+
+    /// <summary>The knowledge-base problem the requester tried before opening the ticket ("لم يحلّ مشكلتي").</summary>
+    public Guid? KbArticleId { get; set; }
+    public KbArticle? KbArticle { get; set; }
     public DateTime? FirstSeenAt { get; set; }
 
     public Guid PriorityId { get; set; }
@@ -56,6 +60,11 @@ public class Ticket : Entity, IHasTimestamps
     public bool ResponseBreached { get; set; }
     public bool ResolutionBreached { get; set; }
 
+    /// <summary>"تمديد وقت الحل": minutes added once by the technician (0 = never extended). Kept in the deadline.</summary>
+    public int SlaExtendedMinutes { get; set; }
+    /// <summary>Extended after the deadline had passed: the ticket stays counted as late whatever the new deadline.</summary>
+    public bool SlaExtensionLate { get; set; }
+
     // KPIs
     public int EscalationCount { get; set; }
     public int ReopenCount { get; set; }
@@ -73,6 +82,33 @@ public class Ticket : Entity, IHasTimestamps
 
     public ICollection<TicketUpdate> Updates { get; set; } = [];
     public ICollection<TicketAttachment> Attachments { get; set; } = [];
+}
+
+/// <summary>
+/// "تمديد وقت الحل": the technician working a ticket asks for more time once (up to 4 hours) with a mandatory reason.
+/// It applies at once (no approval); the center and unit managers are told and see it in the extensions report.
+/// </summary>
+public class SlaExtension : Entity
+{
+    public Guid TicketId { get; set; }
+    public Ticket Ticket { get; set; } = default!;
+    public Guid UserId { get; set; }
+    public AppUser User { get; set; } = default!;
+    /// <summary>The ticket's unit at the time (scopes the report for unit managers).</summary>
+    public Guid? UnitId { get; set; }
+    public Unit? Unit { get; set; }
+    /// <summary>Name of the shift the technician was working when extending (null outside any scheduled shift).</summary>
+    public string? ShiftName { get; set; }
+    public int Minutes { get; set; }
+    public string Reason { get; set; } = default!;
+    /// <summary>SLA time used when extending (from arrival, pauses excluded), and since the ticket was taken.</summary>
+    public int ElapsedMinutes { get; set; }
+    public int? MinutesSinceTaken { get; set; }
+    public DateTime PreviousDueAt { get; set; }
+    public DateTime NewDueAt { get; set; }
+    /// <summary>The deadline had already passed: the ticket stays late.</summary>
+    public bool WasLate { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 public class TicketUpdate : Entity

@@ -60,31 +60,54 @@ public class DashboardService(
     IKpiCalculator kpis,
     ISettingsProvider settings,
     IMemoryCache cache,
+    IHiddenAccounts hidden,
     TimeProvider clock) : IDashboardService
 {
     private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(10);
+
+    /// <summary>One rebuild at a time: when the cache expires, concurrent pollers wait for it instead of all rebuilding.</summary>
+    private static readonly SemaphoreSlim Building = new(1, 1);
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<LiveDashboard> GetLiveAsync(int kpiDays, CancellationToken ct)
     {
         kpiDays = Math.Clamp(kpiDays, 1, 366);
-        return (await cache.GetOrCreateAsync($"dashboard:live:{kpiDays}", async entry =>
+        var key = $"dashboard:live:{kpiDays}";
+        if (cache.TryGetValue(key, out LiveDashboard? hit)) return hit!;
+        await Building.WaitAsync(ct);
+        try
         {
-            entry.AbsoluteExpirationRelativeToNow = CacheFor;
-            return await BuildAsync(kpiDays, ct);
-        }))!;
+            if (cache.TryGetValue(key, out hit)) return hit!; // built by the request we waited for
+            var built = await BuildAsync(kpiDays, ct);
+            cache.Set(key, built, CacheFor);
+            return built;
+        }
+        finally
+        {
+            Building.Release();
+        }
     }
 
     private async Task<LiveDashboard> BuildAsync(int kpiDays, CancellationToken ct)
     {
         var now = Now;
         var warningPercent = await settings.GetIntAsync(SettingKeys.SlaWarningPercent, 75, ct);
+        // Shared by every viewer (cached): the general manager's name is always «الإدارة» here.
+        var gm = await hidden.IdAsync(ct);
 
         var open = await db.Tickets.AsNoTracking()
             .Where(t => !t.Status.IsClosed)
-            .Select(t => new OpenRow(t, t.Priority, t.Status.Code,
-                t.Owner != null ? t.Owner.FullName : null,
-                t.Assignee != null ? t.Assignee.FullName : t.AssignedUnit != null ? t.AssignedUnit.Name : null,
+            // Only the columns the dashboard reads (not description, resolution text...): a narrow row per open ticket.
+            .Select(t => new OpenRow(new Ticket
+                {
+                    Id = t.Id, TicketNumber = t.TicketNumber, Title = t.Title, OwnerId = t.OwnerId,
+                    FirstResponseDueAt = t.FirstResponseDueAt, ResolutionDueAt = t.ResolutionDueAt,
+                    FirstRespondedAt = t.FirstRespondedAt, ResolvedAt = t.ResolvedAt, ClosedAt = t.ClosedAt,
+                    SlaPausedAt = t.SlaPausedAt, ResponseBreached = t.ResponseBreached, ResolutionBreached = t.ResolutionBreached,
+                },
+                t.Priority, t.Status.Code,
+                t.Owner != null ? (t.OwnerId == gm ? HiddenAccounts.Label : t.Owner.FullName) : null,
+                t.Assignee != null ? (t.AssigneeId == gm ? HiddenAccounts.Label : t.Assignee.FullName) : t.AssignedUnit != null ? t.AssignedUnit.Name : null,
                 db.SlaEvents.Any(e => e.TicketId == t.Id && e.EventType == SlaEventType.EscalatedToManager),
                 db.Escalations.Any(e => e.TicketId == t.Id) || t.Status.Code == S.Transferred || t.Status.Code == S.FieldVisit))
             .ToListAsync(ct);

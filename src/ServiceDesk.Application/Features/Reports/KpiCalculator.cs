@@ -34,7 +34,8 @@ public interface IKpiCalculator
 /// One definition of every KPI, used by the live dashboard, the KPI report and the monthly PDF:
 /// <list type="bullet">
 /// <item>Portal share — tickets created in the period that requesters submitted themselves.</item>
-/// <item>SLA compliance — tickets resolved in the period with neither the response nor the resolution late.</item>
+/// <item>SLA compliance — tickets resolved in the period with neither the response nor the resolution late, and without
+/// an extension (those solved within an extended time are reported separately: SlaBreakdown.WithinExtension).</item>
 /// <item>FCR — tickets resolved in the period by Tier 1 with no escalation, transfer, field visit or reopen.</item>
 /// <item>Satisfaction — average 1–5 rating given in the period.</item>
 /// <item>Stale — open tickets right now with no owner or no recent activity (target 0).</item>
@@ -50,7 +51,7 @@ public class KpiCalculator(IAppDbContext db, ISettingsProvider settings, TimePro
 
         var resolved = db.Tickets.AsNoTracking().Where(t => t.ResolvedAt >= from && t.ResolvedAt < to);
         var resolvedCount = await resolved.CountAsync(ct);
-        var onTime = await resolved.CountAsync(t => !t.ResponseBreached && !t.ResolutionBreached, ct);
+        var onTime = await resolved.CountAsync(t => !t.ResponseBreached && !t.ResolutionBreached && t.SlaExtendedMinutes == 0, ct);
         var firstContact = await resolved.CountAsync(t =>
             t.CurrentTier == 1 && t.EscalationCount == 0 && t.ReopenCount == 0
             && !db.TicketUpdates.Any(u => u.TicketId == t.Id && u.NewStatus != null && u.NewStatus.Code == TicketStatusCodes.Transferred)

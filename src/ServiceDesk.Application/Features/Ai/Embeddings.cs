@@ -60,6 +60,62 @@ public class AiOptions
 
     /// <summary>Request paths look for unindexed items at most this often (changes made through the API are indexed at once).</summary>
     public int InlineIndexEverySeconds { get; set; } = 30;
+
+    /// <summary>Folder with a cross-encoder reranker (tools\download-reranker.ps1 -Model large). Empty or missing = no
+    /// reranking (vectors only). Relative paths are resolved against the API's content root.
+    /// Measured on tools/ai_eval_set.json (72 dialect questions + 15 unrelated): right first answer 67% → 86%, wrong first
+    /// answer 12% → 8%, unrelated questions answered 7% → 0%, for ~0.9 s per question on the CPU — so it serves the
+    /// assistant's "اسأل" and the background ticket analysis, never search-as-you-type.</summary>
+    public string RerankerPath { get; set; } = "App_Data/models/reranker-bge-m3";
+
+    /// <summary>How many of the closest articles (by vector) the reranker reads again for each question
+    /// (the right one is among the vectors' first 3 in 96% of the measured questions).</summary>
+    public int RerankCandidates { get; set; } = 6;
+
+    /// <summary>Tokens the reranker reads per question+article pair (title and opening; cost grows with it).</summary>
+    public int RerankMaxTokens { get; set; } = 96;
+
+    /// <summary>Threads one reranking may use; 0 = min(12, half the cores) (measured: 12 threads ≈ 0.9 s, 4 ≈ 1.4 s).</summary>
+    public int RerankThreads { get; set; }
+
+    /// <summary>Rerankings running at once; a question that can't start within <see cref="RerankWaitMs"/> is answered
+    /// from the vectors instead, so a busy server never makes people wait.</summary>
+    public int RerankConcurrency { get; set; } = 2;
+    public int RerankWaitMs { get; set; } = 1500;
+
+    /// <summary>Override of the reranker's "this article answers the question" level (null = the reranker's default).</summary>
+    public double? RerankThreshold { get; set; }
+}
+
+/// <summary>
+/// A cross-encoder: reads the question and each candidate together and scores how well the candidate answers it (0–1).
+/// Slower than vectors, so it only re-orders the few closest candidates the embedder found.
+/// </summary>
+public interface ITextReranker
+{
+    /// <summary>Recorded with the suggestions it produced ("embedder+reranker").</summary>
+    string Model { get; }
+
+    bool IsEnabled { get; }
+
+    /// <summary>Score from which an article is shown as an answer (measured with tools/ai_eval.py).</summary>
+    double AnswerLevel { get; }
+
+    /// <summary>The score as the confidence people see (0–1).</summary>
+    double Confidence(double score);
+
+    /// <summary>One score per passage, in order.</summary>
+    float[] Score(string query, IReadOnlyList<string> passages);
+}
+
+/// <summary>No reranker installed: answers come from the vectors alone.</summary>
+public sealed class NoReranker : ITextReranker
+{
+    public string Model => "";
+    public bool IsEnabled => false;
+    public double AnswerLevel => 0;
+    public double Confidence(double score) => score;
+    public float[] Score(string query, IReadOnlyList<string> passages) => new float[passages.Count];
 }
 
 public static class VectorMath

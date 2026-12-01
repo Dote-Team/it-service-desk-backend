@@ -36,9 +36,20 @@ public class SlaMonitor(
         var warningPercent = await settings.GetIntAsync(SettingKeys.SlaWarningPercent, 75, ct);
         var tier1Limit = TimeSpan.FromMinutes(await settings.GetIntAsync(SettingKeys.Tier1MaxMinutes, 15, ct));
 
-        // Only tickets whose clock is running: open, not paused, not already solved.
+        // Only tickets whose clock is running (open, not paused, not solved) AND that are inside some priority's warning
+        // zone, past a deadline, or past the tier-1 limit: the others can't raise anything this minute. Uses the
+        // filtered due-date indexes instead of loading every open ticket each minute.
+        var factor = (100 - warningPercent) / 100.0;
+        var windows = await db.Priorities.AsNoTracking()
+            .Select(p => new { p.FirstResponseMinutes, p.ResolutionMinutes }).ToListAsync(ct);
+        var responseHorizon = now.AddMinutes(windows.Count == 0 ? 0 : windows.Max(p => p.FirstResponseMinutes) * factor);
+        var resolutionHorizon = now.AddMinutes(windows.Count == 0 ? 0 : windows.Max(p => p.ResolutionMinutes) * factor);
+        var tierCutoff = now - tier1Limit;
         var tickets = await db.Tickets.Include(t => t.Priority)
-            .Where(t => !t.Status.IsClosed && t.SlaPausedAt == null && t.ResolvedAt == null)
+            .Where(t => t.ClosedAt == null && t.SlaPausedAt == null && t.ResolvedAt == null
+                && ((t.FirstRespondedAt == null && t.FirstResponseDueAt <= responseHorizon)
+                    || t.ResolutionDueAt <= resolutionHorizon
+                    || (t.CurrentTier == 1 && t.EscalationCount == 0 && t.TierStartedAt != null && t.TierStartedAt < tierCutoff)))
             .ToListAsync(ct);
         if (tickets.Count == 0) return new SlaRunResult(0, 0, 0, 0, 0);
 
@@ -66,10 +77,11 @@ public class SlaMonitor(
                 var remaining = t.FirstResponseDueAt - now;
                 if (remaining < TimeSpan.Zero)
                 {
+                    // The flag follows the deadline (a level change may have cleared it); the alert goes out once.
+                    if (!t.ResponseBreached) t.ResponseBreached = true;
                     if (Raise(t, SlaEventType.ResponseBreached, watchers.Concat(supervisors), NotificationType.SlaBreached,
                             $"تجاوزت التذكرة {label} زمن أول رد.", now))
                     {
-                        t.ResponseBreached = true;
                         breaches++;
                     }
                     // Critical priorities go to the manager as soon as the first response is late.
@@ -87,11 +99,13 @@ public class SlaMonitor(
             var resolutionRemaining = t.ResolutionDueAt - now;
             if (resolutionRemaining < TimeSpan.Zero)
             {
+                if (!t.ResolutionBreached) t.ResolutionBreached = true;
                 if (Raise(t, SlaEventType.ResolutionBreached, watchers.Concat(supervisors), NotificationType.SlaBreached,
                         $"تجاوزت التذكرة {label} زمن الحل.", now))
                 {
-                    t.ResolutionBreached = true;
                     breaches++;
+                    notifier.Notify(t.RequesterId, NotificationType.TicketUpdated,
+                        $"بلاغك #{t.TicketNumber} يستغرق وقتاً أطول من المعتاد. نعتذر عن التأخير؛ الفريق يتابعه وسنوافيك بأي تحديث.", t.Id);
                 }
                 if (Escalate(t, managers, label, now)) escalations++;
             }
@@ -112,7 +126,25 @@ public class SlaMonitor(
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        // A person may change one of these tickets meanwhile. Only the breach flags are written (EF updates modified
+        // columns only), so on a version conflict take the current version and save again instead of losing the run.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateConcurrencyException ex) when (attempt < 3)
+            {
+                foreach (var entry in ex.Entries)
+                {
+                    var current = await entry.GetDatabaseValuesAsync(ct);
+                    if (current is null) entry.State = EntityState.Detached; // deleted meanwhile
+                    else entry.OriginalValues.SetValues(current);
+                }
+            }
+        }
 
         var result = new SlaRunResult(tickets.Count, warnings, breaches, escalations, tier1Alerts);
         if (warnings + breaches + escalations + tier1Alerts > 0)

@@ -201,6 +201,10 @@ public class FieldVisitService(
         visit.Status = FieldVisitStatus.InProgress;
         visit.StartedAt = w.Now;
         w.AddUpdate(ticket, TicketUpdateType.FieldVisit, "وصل الفني الميداني وبدأ الفحص في الموقع.", visible: true, me.RequireUserId());
+        notifier.Notify(ticket.RequesterId, NotificationType.FieldVisit,
+            $"وصل الفني الميداني وبدأ فحص بلاغك #{ticket.TicketNumber} في الموقع.", ticket.Id);
+        if (ticket.OwnerId is { } owner)
+            notifier.Notify(owner, NotificationType.FieldVisit, $"بدأت الزيارة الميدانية للتذكرة #{ticket.TicketNumber} في الموقع.", ticket.Id);
 
         await db.SaveChangesAsync(ct);
         return await GetByIdAsync(visit.Id, ct);
@@ -234,7 +238,9 @@ public class FieldVisitService(
         }
         else
         {
-            await HandBackToOwnerAsync(ticket, "نُفّذت الزيارة الميدانية، وتستمر المعالجة.", ct);
+            await HandBackToOwnerAsync(ticket, visit, "نُفّذت الزيارة الميدانية، وتستمر المعالجة.", ct);
+            notifier.Notify(ticket.RequesterId, NotificationType.FieldVisit,
+                $"انتهت الزيارة الميدانية لبلاغك #{ticket.TicketNumber}، وتستمر المعالجة. سنوافيك بالتحديثات.", ticket.Id);
         }
 
         if (ticket.OwnerId is { } ownerId && ownerId != userId)
@@ -254,7 +260,7 @@ public class FieldVisitService(
         visit.Status = FieldVisitStatus.Cancelled;
         // A closed ticket is history: the visit is cancelled, the ticket is left as it was.
         if (!ticket.Status.IsClosed)
-            await HandBackToOwnerAsync(ticket, $"أُلغيت الزيارة الميدانية. السبب: {r.Reason.Trim()}", ct);
+            await HandBackToOwnerAsync(ticket, visit, $"أُلغيت الزيارة الميدانية. السبب: {r.Reason.Trim()}", ct);
         notifier.Notify(new[] { ticket.RequesterId, visit.TechnicianId }, NotificationType.FieldVisit,
             $"أُلغيت الزيارة الميدانية للتذكرة #{ticket.TicketNumber}. السبب: {NotificationText.Quote(r.Reason)}", ticket.Id);
 
@@ -326,9 +332,11 @@ public class FieldVisitService(
         return (visit, ticket);
     }
 
-    private async Task HandBackToOwnerAsync(Ticket ticket, string message, CancellationToken ct)
+    private async Task HandBackToOwnerAsync(Ticket ticket, FieldVisit visit, string message, CancellationToken ct)
     {
-        ticket.AssigneeId = ticket.OwnerId;
+        // Only while the visit's technician still holds the execution: if the ticket moved on (transferred to a team or
+        // someone else) since the visit was booked, whoever has it now keeps it.
+        if (ticket.AssigneeId == visit.TechnicianId) ticket.AssigneeId = ticket.OwnerId;
         var inProgress = await w.StatusAsync(S.InProgress, ct);
         var target = ticket.Status.Code == S.FieldVisit ? inProgress : ticket.Status;
         w.ChangeStatusWithUpdate(ticket, target, TicketUpdateType.FieldVisit, message, visible: true, me.RequireUserId());

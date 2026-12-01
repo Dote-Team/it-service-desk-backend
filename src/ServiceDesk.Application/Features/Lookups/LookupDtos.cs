@@ -39,8 +39,8 @@ public class UpdatePriorityRequestValidator : AbstractValidator<UpdatePriorityRe
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(50);
         RuleFor(x => x.FirstResponseMinutes).GreaterThan(0);
-        RuleFor(x => x.ResolutionMinutes).GreaterThan(x => x.FirstResponseMinutes)
-            .WithMessage("زمن الحل يجب أن يكون أكبر من زمن أول رد.");
+        RuleFor(x => x.ResolutionMinutes).GreaterThanOrEqualTo(x => x.FirstResponseMinutes)
+            .WithMessage("زمن الحل لا يكون أقل من زمن أول رد.");
     }
 }
 

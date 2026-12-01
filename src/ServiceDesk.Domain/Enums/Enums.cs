@@ -50,7 +50,21 @@ public enum NotificationType
     HandoverPending,
     RegistrationPending,
     KbApprovalPending,
-    TicketClosed
+    TicketClosed,
+    /// <summary>A technician extended a ticket's resolution time (center and unit managers).</summary>
+    SlaExtended,
+    /// <summary>The requester rated the service (the ticket's owner).</summary>
+    TicketRated,
+    /// <summary>Added to / removed from a shift, made its supervisor.</summary>
+    ShiftAssigned,
+    /// <summary>The shift's standby is called in.</summary>
+    StandbyCall,
+    /// <summary>A pickup violation was recorded (the people concerned and their managers).</summary>
+    PickupViolation,
+    /// <summary>Something changed on the user's own account (welcome, role, password, reactivation).</summary>
+    AccountUpdated,
+    /// <summary>A new solution or comment on a knowledge-base article the user wrote.</summary>
+    KbDiscussion,
 }
 
 public enum AiSuggestionType { Category, Priority, Solution, Duplicate, KnowledgeAnswer }

@@ -179,7 +179,7 @@ public class HandoverService(
         };
         db.ShiftHandovers.Add(handover);
 
-        var fromName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstAsync(ct);
+        var fromName = await w.UserNameAsync(userId, ct);
         notifier.Notify(r.ToUserId, NotificationType.HandoverPending,
             $"تسليم وردية من {fromName}: {handover.Items.Count} تذكرة مفتوحة بانتظار استلامك.");
         await db.SaveChangesAsync(ct);
@@ -200,15 +200,21 @@ public class HandoverService(
         handover.Status = HandoverStatus.Received;
         handover.ReceivedAt = now;
 
-        // The successor takes over whatever the outgoing technician held on each ticket.
+        // The successor takes over whatever the outgoing technician held on each ticket: the listed ones, and any he
+        // took after submitting ("nothing is left behind").
+        var from = handover.FromUserId;
         var ticketIds = handover.Items.Select(i => i.TicketId).ToList();
-        var tickets = await db.Tickets.Include(t => t.Status).Where(t => ticketIds.Contains(t.Id)).ToListAsync(ct);
+        var tickets = await db.Tickets.Include(t => t.Status)
+            .Where(t => ticketIds.Contains(t.Id) || (!t.Status.IsClosed && (t.OwnerId == from || t.AssigneeId == from)))
+            .ToListAsync(ct);
         foreach (var t in tickets.Where(t => !t.Status.IsClosed))
         {
-            if (t.OwnerId == handover.FromUserId) t.OwnerId = userId;
-            if (t.AssigneeId == handover.FromUserId) t.AssigneeId = userId;
-            var note = handover.Items.First(i => i.TicketId == t.Id).Note;
-            w.AddUpdate(t, TicketUpdateType.Assignment, $"سُلّمت للوردية التالية. ملاحظة التسليم: {note}", visible: false, userId);
+            if (t.OwnerId == from) t.OwnerId = userId;
+            if (t.AssigneeId == from) t.AssigneeId = userId;
+            var note = handover.Items.FirstOrDefault(i => i.TicketId == t.Id)?.Note;
+            w.AddUpdate(t, TicketUpdateType.Assignment, note is null
+                ? "سُلّمت للوردية التالية (استُلمت بعد تقديم التسليم، بلا ملاحظة)."
+                : $"سُلّمت للوردية التالية. ملاحظة التسليم: {note}", visible: false, userId);
         }
 
         notifier.Notify(await ApproverIdsAsync(handover, ct), NotificationType.HandoverPending,
@@ -221,7 +227,8 @@ public class HandoverService(
     public async Task<HandoverDto> ApproveAsync(Guid id, CancellationToken ct)
     {
         var userId = me.RequireUserId();
-        var handover = await db.ShiftHandovers.FirstOrDefaultAsync(h => h.Id == id, ct)
+        // A unit manager approves the handovers of their unit (or of a shift they supervise), not another unit's.
+        var handover = await Visible(db.ShiftHandovers).FirstOrDefaultAsync(h => h.Id == id, ct)
             ?? throw new NotFoundException("التسليم", id);
         if (handover.FromUserId == userId)
             throw new ForbiddenException("لا يمكنك اعتماد تسليمك.", "self_approval");
@@ -237,9 +244,7 @@ public class HandoverService(
         handover.Status = HandoverStatus.Approved;
         handover.SupervisorId = userId;
         handover.ApprovedAt = w.Now;
-        await db.SaveChangesAsync(ct);
-
-        // Freeze the end-of-shift report.
+        // Freeze the end-of-shift report in the same save: an approval never exists without its report.
         handover.Report = JsonSerializer.Serialize(await BuildReportAsync(handover, ct));
         notifier.Notify(handover.FromUserId, NotificationType.HandoverPending, "اعتمد المشرف تسليم ورديتك.");
         await db.SaveChangesAsync(ct);
@@ -247,12 +252,27 @@ public class HandoverService(
     }
 
     public async Task<HandoverDto> GetAsync(Guid id, CancellationToken ct) =>
-        (await QueryDtos(db.ShiftHandovers.Where(h => h.Id == id), ct)).FirstOrDefault()
+        (await QueryDtos(Visible(db.ShiftHandovers.Where(h => h.Id == id)), ct)).FirstOrDefault()
         ?? throw new NotFoundException("التسليم", id);
+
+    /// <summary>
+    /// Handovers the caller may see: everything for a center-wide scope; otherwise those of their unit's people, the ones
+    /// they hand over, receive or approved, and those of the shifts they supervise.
+    /// </summary>
+    private IQueryable<ShiftHandover> Visible(IQueryable<ShiftHandover> q)
+    {
+        if (me.Access is not { } a) return q.Where(_ => false);
+        if (a.IsSuperAdmin || a.Scope is DataScope.All or DataScope.Center) return q;
+        var userId = a.UserId;
+        var unit = a.UnitId;
+        return q.Where(h => h.FromUserId == userId || h.ToUserId == userId || h.SupervisorId == userId
+            || db.ShiftSupervisors.Any(s => s.UserId == userId && s.ShiftId == h.FromShiftId && s.WorkDate == h.HandoverDate)
+            || (unit != null && (h.FromUser.UnitId == unit || (h.ToUser != null && h.ToUser.UnitId == unit))));
+    }
 
     public async Task<IReadOnlyList<HandoverDto>> ListAsync(HandoverQuery q, CancellationToken ct)
     {
-        var query = db.ShiftHandovers.AsQueryable();
+        var query = Visible(db.ShiftHandovers.AsQueryable());
         if (q.Date is not null) query = query.Where(h => h.HandoverDate == q.Date);
         if (q.Status is not null) query = query.Where(h => h.Status == q.Status);
         if (q.Mine)
@@ -265,7 +285,7 @@ public class HandoverService(
 
     public async Task<ShiftReport> GetReportAsync(Guid id, CancellationToken ct)
     {
-        var json = await db.ShiftHandovers.AsNoTracking().Where(h => h.Id == id).Select(h => new { h.Report })
+        var json = await Visible(db.ShiftHandovers.AsNoTracking().Where(h => h.Id == id)).Select(h => new { h.Report })
             .FirstOrDefaultAsync(ct) ?? throw new NotFoundException("التسليم", id);
         if (json.Report is null)
             throw new ConflictException("يُنشأ تقرير نهاية الوردية بعد اعتماد المشرف.", "report_not_ready");
@@ -339,8 +359,10 @@ public class HandoverService(
             && (e.EventType == SlaEventType.ResponseBreached || e.EventType == SlaEventType.ResolutionBreached)
             && (e.Ticket.OwnerId == h.FromUserId || itemIds.Contains(e.TicketId)), ct);
 
+        // Built before the approval is saved: the supervisor comes from the entity, not the stored row.
+        var supervisor = h.SupervisorId is { } sid ? await w.UserNameAsync(sid, ct) : dto.Supervisor?.FullName ?? "—";
         return new ShiftReport(h.Id, dto.FromShift, h.HandoverDate, dto.FromUser.FullName, dto.ToUser?.FullName ?? "—",
-            dto.Supervisor?.FullName ?? "—", stats, escalations, breaches, h.Summary, dto.Items, h.ApprovedAt!.Value);
+            supervisor, stats, escalations, breaches, h.Summary, dto.Items, h.ApprovedAt!.Value);
     }
 
     /// <summary>The shift's supervisor when one is set; otherwise whoever may approve any handover.</summary>
@@ -355,16 +377,19 @@ public class HandoverService(
             : await db.IdsHoldingAsync(Permissions.Handovers.Approve, ct, includeSuperAdmin: false);
     }
 
-    private static Task<List<HandoverDto>> QueryDtos(IQueryable<ShiftHandover> query, CancellationToken ct) =>
-        query.AsNoTracking().Select(h => new HandoverDto(
+    private async Task<List<HandoverDto>> QueryDtos(IQueryable<ShiftHandover> query, CancellationToken ct)
+    {
+        var mask = await w.MaskAsync(ct);
+        return await query.AsNoTracking().Select(h => new HandoverDto(
             h.Id, h.FromShift.Name, h.ToShift.Name, h.HandoverDate,
-            new UserRef(h.FromUser.Id, h.FromUser.FullName, null),
-            h.ToUser == null ? null : new UserRef(h.ToUser.Id, h.ToUser.FullName, null),
-            h.Supervisor == null ? null : new UserRef(h.Supervisor.Id, h.Supervisor.FullName, null),
+            new UserRef(h.FromUser.Id, h.FromUser.Id == mask ? HiddenAccounts.Label : h.FromUser.FullName, null),
+            h.ToUser == null ? null : new UserRef(h.ToUser.Id, h.ToUser.Id == mask ? HiddenAccounts.Label : h.ToUser.FullName, null),
+            h.Supervisor == null ? null : new UserRef(h.Supervisor.Id, h.Supervisor.Id == mask ? HiddenAccounts.Label : h.Supervisor.FullName, null),
             h.Status, h.Summary, h.CreatedAt, h.SubmittedAt, h.ReceivedAt, h.ApprovedAt,
             h.Items.OrderBy(i => i.Ticket.Priority.Level).Select(i => new HandoverItemDto(
                 new TicketRef(i.Ticket.Id, i.Ticket.TicketNumber, i.Ticket.Title),
                 new PriorityRef(i.Ticket.Priority.Id, i.Ticket.Priority.Code, i.Ticket.Priority.Name, i.Ticket.Priority.Level),
                 i.Ticket.Status.Name, i.Note)).ToList()))
             .ToListAsync(ct);
+    }
 }

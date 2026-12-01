@@ -123,6 +123,7 @@ public class ShiftService(
     ICurrentUser me,
     ISettingsProvider settings,
     INotifier notifier,
+    IHiddenAccounts hidden,
     TimeProvider clock) : IShiftService
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -194,14 +195,26 @@ public class ShiftService(
             throw RequestValidationException.For("members", $"مستخدمون غير صالحين للوردية: {string.Join(", ", invalid)}");
 
         var existing = await db.ShiftAssignments.Where(a => a.WorkDate == r.WorkDate && a.ShiftId == r.ShiftId).ToListAsync(ct);
-        foreach (var a in existing.Where(a => !ids.Contains(a.UserId))) db.ShiftAssignments.Remove(a);
+        var day = $"{shift.Name} بتاريخ {r.WorkDate:yyyy-MM-dd} ({shift.StartTime:HH:mm}–{shift.EndTime:HH:mm})";
+        foreach (var a in existing.Where(a => !ids.Contains(a.UserId)))
+        {
+            db.ShiftAssignments.Remove(a);
+            notifier.Notify(a.UserId, NotificationType.ShiftAssigned, $"أُزلت من الوردية {day}.");
+        }
         foreach (var m in r.Members)
         {
             var row = existing.FirstOrDefault(a => a.UserId == m.UserId);
+            var role = m.IsStandby ? "احتياطياً" : "مناوباً";
             if (row is null)
+            {
                 db.ShiftAssignments.Add(new ShiftAssignment { ShiftId = shift.Id, UserId = m.UserId, WorkDate = r.WorkDate, IsStandby = m.IsStandby });
-            else
+                notifier.Notify(m.UserId, NotificationType.ShiftAssigned, $"أُضفت إلى الوردية {day} {role}.");
+            }
+            else if (row.IsStandby != m.IsStandby)
+            {
                 row.IsStandby = m.IsStandby;
+                notifier.Notify(m.UserId, NotificationType.ShiftAssigned, $"أصبحت {role} في الوردية {day}.");
+            }
         }
         await db.SaveChangesAsync(ct);
 
@@ -224,8 +237,8 @@ public class ShiftService(
             throw new BusinessRuleException("لا يوجد احتياطي معلن لهذه الوردية.", "no_standby");
 
         var minutes = await settings.GetIntAsync(SettingKeys.StandbyCallMinutes, 30, ct);
-        var caller = await db.Users.Where(u => u.Id == me.RequireUserId()).Select(u => u.FullName).FirstAsync(ct);
-        notifier.Notify(standby, NotificationType.HandoverPending,
+        var caller = await hidden.PublicNameAsync(me.RequireUserId(), ct);
+        notifier.Notify(standby, NotificationType.StandbyCall,
             $"استدعاء احتياطي الوردية {resolved.Current.Shift.Name}: يرجى الحضور خلال {minutes} دقيقة. السبب: {r.Reason.Trim()} — {caller}");
         await db.SaveChangesAsync(ct);
         return standby.Count;
@@ -262,11 +275,11 @@ public class ShiftService(
             {
                 ShiftId = r.ShiftId, WorkDate = r.WorkDate, UserId = newId, AssignedById = actorId, AssignedAt = Now,
             });
-            notifier.Notify(newId, NotificationType.HandoverPending,
+            notifier.Notify(newId, NotificationType.ShiftAssigned,
                 $"عُيّنت مشرفاً على الوردية {shift.Name} بتاريخ {r.WorkDate:yyyy-MM-dd}.");
         }
         if (previousId is { } oldId)
-            notifier.Notify(oldId, NotificationType.HandoverPending,
+            notifier.Notify(oldId, NotificationType.ShiftAssigned,
                 $"انتهى إشرافك على الوردية {shift.Name} بتاريخ {r.WorkDate:yyyy-MM-dd}.");
         await db.SaveChangesAsync(ct);
         return await SlotAsync(shift, r.WorkDate, ct);
@@ -280,13 +293,14 @@ public class ShiftService(
         WorkDates.Ensure(to, "to");
         if (to < from || to.DayNumber - from.DayNumber > 62)
             throw RequestValidationException.For("to", "المدة يجب أن تكون بين يوم و 62 يوماً.");
+        var mask = await hidden.MaskAsync(ct);
         return await db.ShiftSupervisors.AsNoTracking()
             .Where(s => s.WorkDate >= from && s.WorkDate <= to)
             .OrderBy(s => s.WorkDate).ThenBy(s => s.Shift.SortOrder).ThenBy(s => s.AssignedAt)
             .Select(s => new ShiftSupervisorHistoryItem(
                 s.Id, s.Shift.Name, s.WorkDate, new UserRefLite(s.User.Id, s.User.FullName),
-                s.AssignedBy == null ? null : new UserRefLite(s.AssignedBy.Id, s.AssignedBy.FullName), s.AssignedAt,
-                s.EndedBy == null ? null : new UserRefLite(s.EndedBy.Id, s.EndedBy.FullName), s.EndedAt))
+                s.AssignedBy == null ? null : new UserRefLite(s.AssignedBy.Id, s.AssignedBy.Id == mask ? HiddenAccounts.Label : s.AssignedBy.FullName), s.AssignedAt,
+                s.EndedBy == null ? null : new UserRefLite(s.EndedBy.Id, s.EndedBy.Id == mask ? HiddenAccounts.Label : s.EndedBy.FullName), s.EndedAt))
             .ToListAsync(ct);
     }
 

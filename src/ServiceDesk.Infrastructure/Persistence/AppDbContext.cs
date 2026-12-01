@@ -31,6 +31,8 @@ public class AppDbContext(
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<CommonIssue> CommonIssues => Set<CommonIssue>();
     public DbSet<PickupViolation> PickupViolations => Set<PickupViolation>();
+    public DbSet<SlaExtension> SlaExtensions => Set<SlaExtension>();
+    public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
     public DbSet<TicketStatus> TicketStatuses => Set<TicketStatus>();
     public DbSet<EscalationReason> EscalationReasons => Set<EscalationReason>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
@@ -45,6 +47,9 @@ public class AppDbContext(
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<KbArticle> KbArticles => Set<KbArticle>();
     public DbSet<KbArticleVote> KbArticleVotes => Set<KbArticleVote>();
+    public DbSet<KbSolution> KbSolutions => Set<KbSolution>();
+    public DbSet<KbSolutionVote> KbSolutionVotes => Set<KbSolutionVote>();
+    public DbSet<KbComment> KbComments => Set<KbComment>();
     public DbSet<AiSuggestion> AiSuggestions => Set<AiSuggestion>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<ShiftAssignment> ShiftAssignments => Set<ShiftAssignment>();
@@ -84,8 +89,19 @@ public class AppDbContext(
     [
         typeof(IdentityUserClaim<Guid>), typeof(IdentityUserLogin<Guid>), typeof(IdentityUserToken<Guid>),
         typeof(IdentityRoleClaim<Guid>), typeof(AppUserRole), typeof(RefreshToken),
-        typeof(RolePermission), typeof(UserPermission), typeof(HandoverItem), typeof(KbArticleVote),
+        typeof(RolePermission), typeof(UserPermission), typeof(HandoverItem), typeof(KbArticleVote), typeof(KbSolutionVote),
     ];
+
+    public void DiscardChanges() => ChangeTracker.Clear();
+
+    public async Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct)
+    {
+        if (Database.CurrentTransaction is not null) return await work();
+        await using var tx = await Database.BeginTransactionAsync(ct);
+        var result = await work();
+        await tx.CommitAsync(CancellationToken.None);
+        return result;
+    }
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -111,13 +127,28 @@ public class AppDbContext(
             .Where(e => e.State is EntityState.Added or EntityState.Modified).Select(e => e.Entity).ToList();
         var audit = AuditEnabled ? AuditTrail.Capture(ChangeTracker) : [];
 
-        var result = await base.SaveChangesAsync(cancellationToken);
-
-        if (audit.Count > 0)
+        int result;
+        if (audit.Count == 0)
         {
-            // Written after the main save so new rows already have their generated ids.
-            AuditLogs.AddRange(AuditTrail.ToLogs(audit, currentUser.UserId, currentUser.IpAddress, now));
-            await base.SaveChangesAsync(cancellationToken);
+            result = await base.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            // The change and its audit rows commit together (audit written second so new rows have their ids).
+            var own = Database.CurrentTransaction is null
+                ? await Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            try
+            {
+                result = await base.SaveChangesAsync(cancellationToken);
+                AuditLogs.AddRange(AuditTrail.ToLogs(audit, currentUser.UserId, currentUser.IpAddress, now));
+                await base.SaveChangesAsync(CancellationToken.None);
+                if (own is not null) await own.CommitAsync(CancellationToken.None);
+            }
+            finally
+            {
+                if (own is not null) await own.DisposeAsync();
+            }
         }
 
         if (notifications.Count > 0 || tickets.Count > 0)
@@ -127,8 +158,11 @@ public class AppDbContext(
 
     private RealtimeBatch BuildBatch(List<Notification> notifications, List<Ticket> tickets)
     {
+        // One lookup table per batch (a system job can save thousands of notifications for thousands of tickets).
+        var numbers = new Dictionary<Guid, string>();
+        foreach (var t in Tickets.Local) numbers.TryAdd(t.Id, t.TicketNumber);
         string? NumberOf(Guid? ticketId, Ticket? nav) =>
-            nav?.TicketNumber ?? (ticketId is null ? null : Tickets.Local.FirstOrDefault(t => t.Id == ticketId)?.TicketNumber);
+            nav?.TicketNumber ?? (ticketId is { } id && numbers.TryGetValue(id, out var n) ? n : null);
 
         return new RealtimeBatch(
             notifications.Select(n => new UserNotification(n.UserId, new NotificationDto(

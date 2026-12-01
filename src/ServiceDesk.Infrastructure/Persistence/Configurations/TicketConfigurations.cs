@@ -26,6 +26,14 @@ public class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         b.HasIndex(x => x.FirstResponseDueAt).HasFilter("[closed_at] IS NULL AND [first_responded_at] IS NULL");
         b.HasIndex(x => x.ResolutionDueAt).HasFilter("[closed_at] IS NULL");
         b.HasIndex(x => x.LastActivityAt).HasFilter("[closed_at] IS NULL");
+        // Open work of a unit (boards, counts, scope), and the period filters of the reports and KPIs.
+        b.HasIndex(x => x.AssignedUnitId, "ix_tickets_open_unit").HasFilter("[closed_at] IS NULL")
+            .IncludeProperties(x => new { x.PriorityId, x.ResolutionDueAt, x.SlaPausedAt, x.OwnerId, x.AssigneeId, x.RequesterId });
+        b.HasIndex(x => x.CreatedAt, "ix_tickets_created_at")
+            .IncludeProperties(x => new { x.Channel, x.PriorityId, x.CategoryId, x.DuplicateOfId });
+        b.HasIndex(x => x.ResolvedAt, "ix_tickets_resolved_at").HasFilter("[resolved_at] IS NOT NULL")
+            .IncludeProperties(x => new { x.PriorityId, x.OwnerId, x.CreatedAt, x.ResponseBreached, x.ResolutionBreached, x.EscalationCount, x.ReopenCount });
+        b.HasIndex(x => x.ClosedAt, "ix_tickets_closed_at").HasFilter("[closed_at] IS NOT NULL");
 
         b.HasOne(x => x.Requester).WithMany().HasForeignKey(x => x.RequesterId);
         b.HasOne(x => x.OpenedBy).WithMany().HasForeignKey(x => x.OpenedById);
@@ -33,6 +41,8 @@ public class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         b.HasOne(x => x.Assignee).WithMany().HasForeignKey(x => x.AssigneeId);
         b.HasOne(x => x.AssignedUnit).WithMany().HasForeignKey(x => x.AssignedUnitId);
         b.HasOne(x => x.CommonIssue).WithMany().HasForeignKey(x => x.CommonIssueId);
+        b.HasOne(x => x.KbArticle).WithMany().HasForeignKey(x => x.KbArticleId);
+        b.HasIndex(x => x.KbArticleId).HasFilter("[kb_article_id] IS NOT NULL");
         b.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
         b.HasOne(x => x.Priority).WithMany().HasForeignKey(x => x.PriorityId);
         b.HasOne(x => x.Status).WithMany().HasForeignKey(x => x.StatusId);
@@ -52,6 +62,8 @@ public class TicketUpdateConfiguration : IEntityTypeConfiguration<TicketUpdate>
     {
         b.Property(x => x.Body).HasMaxLength(4000);
         b.HasIndex(x => new { x.TicketId, x.CreatedAt });
+        // "Did this person take up work between X and Y" (pickup violations).
+        b.HasIndex(x => new { x.AuthorId, x.UpdateType, x.CreatedAt }, "ix_ticket_updates_author_type_created");
         b.HasOne(x => x.Ticket).WithMany(t => t.Updates).HasForeignKey(x => x.TicketId);
         b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId);
         b.HasOne(x => x.OldStatus).WithMany().HasForeignKey(x => x.OldStatusId);

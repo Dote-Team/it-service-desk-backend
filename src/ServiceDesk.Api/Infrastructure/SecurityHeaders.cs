@@ -58,6 +58,8 @@ public static class ProductionGuard
         // The first administrator's password must not be the published development one.
         if (string.Equals(config["Seed:AdminPassword"], "Admin@12345", StringComparison.Ordinal))
             problems.Add("Seed:AdminPassword is the development password; set a strong one (environment variable Seed__AdminPassword).");
+        if (string.Equals(config["Seed:GeneralManagerPassword"], "Gm@12345", StringComparison.Ordinal))
+            problems.Add("Seed:GeneralManagerPassword is the development password; set a strong one (environment variable Seed__GeneralManagerPassword).");
 
         if (!staging && (config.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? []).Any(o => o.Contains("localhost", StringComparison.OrdinalIgnoreCase)))
             problems.Add("Cors:AllowedOrigins contains localhost.");

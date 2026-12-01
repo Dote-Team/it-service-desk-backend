@@ -16,6 +16,9 @@ public record TechnicianPerformance(UserRef Technician, int Resolved, double? Fc
 
 public record ChannelBreakdown(int Portal, int Phone);
 
+/// <summary>Resolved tickets of the period by how they met the time: within the set time, within an extended time, or late.</summary>
+public record SlaBreakdown(int OnTime, int WithinExtension, int Late);
+
 public record AiAccuracy(double? Percent, int Decided);
 
 public record KpiReport(
@@ -25,6 +28,7 @@ public record KpiReport(
     ReportTotals Totals,
     IReadOnlyList<KpiValue> Kpis,
     ChannelBreakdown Channels,
+    SlaBreakdown Sla,
     IReadOnlyList<PriorityBreakdown> ByPriority,
     TopIssues TopIssues,
     IReadOnlyList<TechnicianPerformance> Technicians,
@@ -53,6 +57,7 @@ public class ReportService(
     IDashboardService dashboard,
     IShiftService shifts,
     IReportRenderer renderer,
+    IHiddenAccounts hidden,
     TimeProvider clock) : IReportService
 {
     private static readonly CultureInfo Arabic = CultureInfo.GetCultureInfo("ar-IQ");
@@ -102,6 +107,11 @@ public class ReportService(
             await tickets.CountAsync(t => t.ClosedAt >= from && t.ClosedAt < to && t.Status.Code == TicketStatusCodes.Cancelled, ct),
             await tickets.CountAsync(t => !t.Status.IsClosed, ct));
 
+        var sla = new SlaBreakdown(
+            await resolved.CountAsync(t => !t.ResponseBreached && !t.ResolutionBreached && t.SlaExtendedMinutes == 0, ct),
+            await resolved.CountAsync(t => !t.ResponseBreached && !t.ResolutionBreached && t.SlaExtendedMinutes > 0, ct),
+            await resolved.CountAsync(t => t.ResponseBreached || t.ResolutionBreached, ct));
+
         var channels = new ChannelBreakdown(
             await created.CountAsync(t => t.Channel == TicketChannel.Portal, ct),
             await created.CountAsync(t => t.Channel == TicketChannel.Phone, ct));
@@ -112,14 +122,16 @@ public class ReportService(
         {
             var received = await created.CountAsync(t => t.PriorityId == p.Id, ct);
             var solved = await resolved.Where(t => t.PriorityId == p.Id)
-                .Select(t => new { t.CreatedAt, t.ResolvedAt, t.SlaPausedMinutes, OnTime = !t.ResponseBreached && !t.ResolutionBreached })
+                .Select(t => new { t.CreatedAt, t.ResolvedAt, t.SlaPausedMinutes, OnTime = !t.ResponseBreached && !t.ResolutionBreached && t.SlaExtendedMinutes == 0 })
                 .ToListAsync(ct);
             byPriority.Add(new PriorityBreakdown(p.Code, p.Name, received, solved.Count,
                 solved.Count == 0 ? null : Math.Round(100.0 * solved.Count(s => s.OnTime) / solved.Count, 1),
                 solved.Count == 0 ? null : Math.Round(solved.Average(s => (s.ResolvedAt!.Value - s.CreatedAt).TotalHours - s.SlaPausedMinutes / 60.0), 1)));
         }
 
-        var techRows = await resolved.Where(t => t.OwnerId != null)
+        // The general manager is no technician: never a row of the team's performance.
+        var gm = await hidden.IdAsync(ct);
+        var techRows = await resolved.Where(t => t.OwnerId != null && t.OwnerId != gm)
             .GroupBy(t => new { t.OwnerId, t.Owner!.FullName })
             .Select(g => new
             {
@@ -151,7 +163,7 @@ public class ReportService(
         var kpiValues = await kpis.ComputeAsync(from, to, ct);
         var topIssues = await dashboard.TopIssuesAsync(from, to, 10, ct);
 
-        return new KpiReport(from, to, label, totals, kpiValues, channels, byPriority, topIssues, technicians, accuracy,
+        return new KpiReport(from, to, label, totals, kpiValues, channels, sla, byPriority, topIssues, technicians, accuracy,
             Recommendations(kpiValues, topIssues, byPriority), clock.GetUtcNow().UtcDateTime);
     }
 

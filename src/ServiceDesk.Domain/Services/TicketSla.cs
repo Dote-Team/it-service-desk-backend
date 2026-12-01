@@ -27,14 +27,42 @@ public static class TicketSla
     }
 
     /// <summary>Re-targets the due dates after a priority change, keeping time already spent paused.</summary>
-    public static void ApplyPriority(Ticket ticket, Priority priority)
+    public static void ApplyPriority(Ticket ticket, Priority priority, DateTime? now = null)
     {
-        ticket.ResolutionDueAt = ticket.CreatedAt.AddMinutes(priority.ResolutionMinutes + ticket.SlaPausedMinutes);
+        // The one-time extension stays part of the deadline whatever the level.
+        ticket.ResolutionDueAt = ticket.CreatedAt.AddMinutes(priority.ResolutionMinutes + ticket.SlaPausedMinutes + ticket.SlaExtendedMinutes);
         if (ticket.FirstRespondedAt is null)
             ticket.FirstResponseDueAt = ticket.CreatedAt.AddMinutes(priority.FirstResponseMinutes + ticket.SlaPausedMinutes);
+        if (now is not { } at) return;
+        // A new level moves the deadlines: a breach flag only stands if the NEW deadline has passed too
+        // (the SLA monitor sets it again when it does).
+        if (ticket.ResolvedAt is null && !ticket.SlaExtensionLate && EffectiveNow(ticket, at) <= ticket.ResolutionDueAt)
+            ticket.ResolutionBreached = false;
+        if (ticket.FirstRespondedAt is null && EffectiveNow(ticket, at) <= ticket.FirstResponseDueAt) ticket.ResponseBreached = false;
     }
 
     public static void Pause(Ticket ticket, DateTime now) => ticket.SlaPausedAt ??= now;
+
+    /// <summary>
+    /// "تمديد وقت الحل": moves the resolution deadline by <paramref name="minutes"/>. Returns whether the deadline had
+    /// already passed — such a ticket stays late (breached) even though it now has more time.
+    /// </summary>
+    public static bool Extend(Ticket ticket, int minutes, DateTime now)
+    {
+        var late = ticket.ResolutionBreached || EffectiveNow(ticket, now) > ticket.ResolutionDueAt;
+        ticket.SlaExtendedMinutes += minutes;
+        ticket.ResolutionDueAt = ticket.ResolutionDueAt.AddMinutes(minutes);
+        if (late)
+        {
+            ticket.ResolutionBreached = true;
+            ticket.SlaExtensionLate = true;
+        }
+        return late;
+    }
+
+    /// <summary>SLA minutes used so far (since arrival, paused time excluded).</summary>
+    public static int ElapsedMinutes(Ticket ticket, DateTime now) =>
+        Math.Max(0, (int)Math.Floor((EffectiveNow(ticket, now) - ticket.CreatedAt).TotalMinutes) - ticket.SlaPausedMinutes);
 
     public static void Resume(Ticket ticket, DateTime now)
     {

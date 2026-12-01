@@ -2395,3 +2395,609 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190000_UnitManagerDefaults'
+)
+BEGIN
+    EXEC(N'INSERT INTO role_permissions (role_id, permission_id, granted_by_id, granted_at)
+    SELECT r.id, p.id, NULL, SYSUTCDATETIME()
+      FROM roles r CROSS JOIN permissions p
+     WHERE r.normalized_name = N''UNITMANAGER''
+       AND p.code IN (N''Handovers.Approve'', N''Handovers.Submit'', N''Handovers.Receive'', N''FieldVisits.Manage'')
+       AND NOT EXISTS (SELECT 1 FROM role_permissions x WHERE x.role_id = r.id AND x.permission_id = p.id);');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190000_UnitManagerDefaults'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261125190000_UnitManagerDefaults', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    EXEC(N'UPDATE t SET closed_at = COALESCE(t.updated_at, t.last_activity_at, SYSUTCDATETIME())
+      FROM tickets t JOIN ticket_statuses s ON s.id = t.status_id
+     WHERE s.is_closed = 1 AND t.closed_at IS NULL;');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    DROP INDEX [ix_ticket_updates_author_id] ON [ticket_updates];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [ix_tickets_assigned_unit_id1] ON [tickets] ([assigned_unit_id]) INCLUDE ([priority_id], [resolution_due_at], [sla_paused_at], [owner_id], [assignee_id], [requester_id]) WHERE [closed_at] IS NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [ix_tickets_closed_at] ON [tickets] ([closed_at]) WHERE [closed_at] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    CREATE INDEX [ix_tickets_created_at] ON [tickets] ([created_at]) INCLUDE ([channel], [priority_id], [category_id], [duplicate_of_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [ix_tickets_resolved_at] ON [tickets] ([resolved_at]) INCLUDE ([priority_id], [owner_id], [created_at], [response_breached], [resolution_breached], [escalation_count], [reopen_count]) WHERE [resolved_at] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    CREATE INDEX [ix_ticket_updates_author_id_update_type_created_at] ON [ticket_updates] ([author_id], [update_type], [created_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    CREATE INDEX [ix_notifications_user_id_created_at] ON [notifications] ([user_id], [created_at] DESC) INCLUDE ([is_read], [type], [ticket_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261125190739_PerformanceIndexes'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261125190739_PerformanceIndexes', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126090000_DisableAccountLockout'
+)
+BEGIN
+    UPDATE users SET lockout_enabled = 0, lockout_end = NULL, access_failed_count = 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126090000_DisableAccountLockout'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261126090000_DisableAccountLockout', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126110000_FixedFifteenMinuteSla'
+)
+BEGIN
+    ALTER TABLE [priorities] DROP CONSTRAINT [ck_priorities_resolution];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126110000_FixedFifteenMinuteSla'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [priorities] ADD CONSTRAINT [ck_priorities_resolution] CHECK ([resolution_minutes] >= [first_response_minutes])');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126110000_FixedFifteenMinuteSla'
+)
+BEGIN
+    UPDATE priorities
+       SET resolution_minutes = 15,
+           first_response_minutes = CASE WHEN first_response_minutes > 15 THEN 15 ELSE first_response_minutes END;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126110000_FixedFifteenMinuteSla'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261126110000_FixedFifteenMinuteSla', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    ALTER TABLE [tickets] ADD [sla_extended_minutes] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    ALTER TABLE [tickets] ADD [sla_extension_late] bit NOT NULL DEFAULT CAST(0 AS bit);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    CREATE TABLE [sla_extensions] (
+        [id] uniqueidentifier NOT NULL,
+        [ticket_id] uniqueidentifier NOT NULL,
+        [user_id] uniqueidentifier NOT NULL,
+        [unit_id] uniqueidentifier NULL,
+        [shift_name] nvarchar(100) NULL,
+        [minutes] int NOT NULL,
+        [reason] nvarchar(1000) NOT NULL,
+        [elapsed_minutes] int NOT NULL,
+        [minutes_since_taken] int NULL,
+        [previous_due_at] datetime2 NOT NULL,
+        [new_due_at] datetime2 NOT NULL,
+        [was_late] bit NOT NULL,
+        [created_at] datetime2 NOT NULL,
+        CONSTRAINT [pk_sla_extensions] PRIMARY KEY ([id]),
+        CONSTRAINT [ck_sla_extensions_minutes] CHECK ([minutes] BETWEEN 1 AND 240),
+        CONSTRAINT [fk_sla_extensions_tickets_ticket_id] FOREIGN KEY ([ticket_id]) REFERENCES [tickets] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_sla_extensions_units_unit_id] FOREIGN KEY ([unit_id]) REFERENCES [units] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_sla_extensions_users_user_id] FOREIGN KEY ([user_id]) REFERENCES [users] ([id]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    CREATE INDEX [ix_sla_extensions_created_at] ON [sla_extensions] ([created_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    CREATE UNIQUE INDEX [ix_sla_extensions_ticket_id] ON [sla_extensions] ([ticket_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    CREATE INDEX [ix_sla_extensions_unit_id] ON [sla_extensions] ([unit_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    CREATE INDEX [ix_sla_extensions_user_id_created_at] ON [sla_extensions] ([user_id], [created_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    EXEC(N'IF NOT EXISTS (SELECT 1 FROM permissions WHERE code = N''SlaExtensions.View'')
+        INSERT INTO permissions (id, code, module, name, description, is_active, is_sensitive, sort_order)
+        VALUES (NEWID(), N''SlaExtensions.View'', N''المخالفات'', N''عرض تمديدات وقت الحل'',
+                N''من مدّد وقت حل تذكرة، وكم، ولماذا (ضمن نطاق وحدته).'', 1, 0, 0);
+    INSERT INTO role_permissions (role_id, permission_id, granted_by_id, granted_at)
+    SELECT r.id, p.id, NULL, SYSUTCDATETIME()
+      FROM roles r CROSS JOIN permissions p
+     WHERE r.normalized_name = N''UNITMANAGER'' AND p.code = N''SlaExtensions.View''
+       AND NOT EXISTS (SELECT 1 FROM role_permissions x WHERE x.role_id = r.id AND x.permission_id = p.id);');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126120000_SlaExtensions'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261126120000_SlaExtensions', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    CREATE TABLE [activity_logs] (
+        [id] bigint NOT NULL IDENTITY,
+        [occurred_at] datetime2 NOT NULL,
+        [user_id] uniqueidentifier NULL,
+        [user_name] nvarchar(256) NULL,
+        [full_name] nvarchar(200) NULL,
+        [role] nvarchar(100) NULL,
+        [ip_address] nvarchar(64) NULL,
+        [user_agent] nvarchar(300) NULL,
+        [method] nvarchar(10) NOT NULL,
+        [path] nvarchar(400) NOT NULL,
+        [query] nvarchar(1000) NULL,
+        [action] nvarchar(100) NOT NULL,
+        [category] nvarchar(50) NOT NULL,
+        [description] nvarchar(300) NOT NULL,
+        [is_write] bit NOT NULL,
+        [entity_type] nvarchar(50) NULL,
+        [entity_id] nvarchar(64) NULL,
+        [status_code] int NOT NULL,
+        [succeeded] bit NOT NULL,
+        [error_code] nvarchar(100) NULL,
+        [error_message] nvarchar(500) NULL,
+        [duration_ms] int NOT NULL,
+        [request_body] nvarchar(4000) NULL,
+        [trace_id] nvarchar(64) NULL,
+        CONSTRAINT [pk_activity_logs] PRIMARY KEY ([id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    CREATE INDEX [ix_activity_logs_category_occurred_at] ON [activity_logs] ([category], [occurred_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    CREATE INDEX [ix_activity_logs_entity_type_entity_id] ON [activity_logs] ([entity_type], [entity_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    CREATE INDEX [ix_activity_logs_occurred_at] ON [activity_logs] ([occurred_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    CREATE INDEX [ix_activity_logs_user_id_occurred_at] ON [activity_logs] ([user_id], [occurred_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261126130000_ActivityLogs'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261126130000_ActivityLogs', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [tickets] ADD [kb_article_id] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD [comment_count] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD [common_issue_id] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD [occurrence_count] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD [solution_count] int NOT NULL DEFAULT 0;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE TABLE [kb_solutions] (
+        [id] uniqueidentifier NOT NULL,
+        [article_id] uniqueidentifier NOT NULL,
+        [body] nvarchar(max) NOT NULL,
+        [author_id] uniqueidentifier NOT NULL,
+        [up_count] int NOT NULL,
+        [down_count] int NOT NULL,
+        [created_at] datetime2 NOT NULL,
+        [updated_at] datetime2 NULL,
+        CONSTRAINT [pk_kb_solutions] PRIMARY KEY ([id]),
+        CONSTRAINT [fk_kb_solutions_kb_articles_article_id] FOREIGN KEY ([article_id]) REFERENCES [kb_articles] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_kb_solutions_users_author_id] FOREIGN KEY ([author_id]) REFERENCES [users] ([id]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE TABLE [kb_comments] (
+        [id] uniqueidentifier NOT NULL,
+        [article_id] uniqueidentifier NOT NULL,
+        [solution_id] uniqueidentifier NULL,
+        [user_id] uniqueidentifier NOT NULL,
+        [body] nvarchar(1000) NOT NULL,
+        [created_at] datetime2 NOT NULL,
+        CONSTRAINT [pk_kb_comments] PRIMARY KEY ([id]),
+        CONSTRAINT [fk_kb_comments_kb_articles_article_id] FOREIGN KEY ([article_id]) REFERENCES [kb_articles] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_kb_comments_kb_solutions_solution_id] FOREIGN KEY ([solution_id]) REFERENCES [kb_solutions] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_kb_comments_users_user_id] FOREIGN KEY ([user_id]) REFERENCES [users] ([id]) ON DELETE NO ACTION
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE TABLE [kb_solution_votes] (
+        [id] uniqueidentifier NOT NULL,
+        [solution_id] uniqueidentifier NOT NULL,
+        [user_id] uniqueidentifier NOT NULL,
+        [is_up] bit NOT NULL,
+        [created_at] datetime2 NOT NULL,
+        CONSTRAINT [pk_kb_solution_votes] PRIMARY KEY ([id]),
+        CONSTRAINT [fk_kb_solution_votes_kb_solutions_solution_id] FOREIGN KEY ([solution_id]) REFERENCES [kb_solutions] ([id]) ON DELETE CASCADE,
+        CONSTRAINT [fk_kb_solution_votes_users_user_id] FOREIGN KEY ([user_id]) REFERENCES [users] ([id]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    EXEC(N'CREATE INDEX [ix_tickets_kb_article_id] ON [tickets] ([kb_article_id]) WHERE [kb_article_id] IS NOT NULL');
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_articles_common_issue_id] ON [kb_articles] ([common_issue_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_comments_article_id_created_at] ON [kb_comments] ([article_id], [created_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_comments_solution_id] ON [kb_comments] ([solution_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_comments_user_id_created_at] ON [kb_comments] ([user_id], [created_at]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE UNIQUE INDEX [ix_kb_solution_votes_solution_id_user_id] ON [kb_solution_votes] ([solution_id], [user_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_solution_votes_user_id] ON [kb_solution_votes] ([user_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_solutions_article_id] ON [kb_solutions] ([article_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    CREATE INDEX [ix_kb_solutions_author_id] ON [kb_solutions] ([author_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD CONSTRAINT [fk_kb_articles_common_issues_common_issue_id] FOREIGN KEY ([common_issue_id]) REFERENCES [common_issues] ([id]) ON DELETE NO ACTION;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    ALTER TABLE [tickets] ADD CONSTRAINT [fk_tickets_kb_articles_kb_article_id] FOREIGN KEY ([kb_article_id]) REFERENCES [kb_articles] ([id]) ON DELETE NO ACTION;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130074307_KbDiscussionBoard'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261130074307_KbDiscussionBoard', N'10.0.13');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD [priority_id] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    ALTER TABLE [common_issues] ADD [priority_id] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    CREATE INDEX [ix_kb_articles_priority_id] ON [kb_articles] ([priority_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    CREATE INDEX [ix_common_issues_priority_id] ON [common_issues] ([priority_id]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    ALTER TABLE [common_issues] ADD CONSTRAINT [fk_common_issues_priorities_priority_id] FOREIGN KEY ([priority_id]) REFERENCES [priorities] ([id]) ON DELETE NO ACTION;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    ALTER TABLE [kb_articles] ADD CONSTRAINT [fk_kb_articles_priorities_priority_id] FOREIGN KEY ([priority_id]) REFERENCES [priorities] ([id]) ON DELETE NO ACTION;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261130105402_TypicalPriority'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261130105402_TypicalPriority', N'10.0.13');
+END;
+
+COMMIT;
+GO
+

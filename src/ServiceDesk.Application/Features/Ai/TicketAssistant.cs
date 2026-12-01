@@ -57,7 +57,10 @@ public class TicketAssistant(
     TicketWorkbench w,
     IMemoryCache cache,
     IOptions<AiOptions> options,
-    ILogger<TicketAssistant> logger) : ITicketAssistant
+    IDataScope scope,
+    ILogger<TicketAssistant> logger,
+    ServiceDesk.Application.Features.Knowledge.KbStats kbStats,
+    IKnowledgeAssistant articles) : ITicketAssistant
 {
     private static readonly JsonSerializerOptions Json = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private const int MaxSolutions = 3, MaxArticles = 2, Neighbours = 30;
@@ -76,9 +79,9 @@ public class TicketAssistant(
     {
         try
         {
-            await AnalyzeAsync(ticketId, ct);
+            await AnalyzeAsync(ticketId, applyLevel: true, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // The ticket is already saved; suggestions are a help, never a reason to fail its creation.
             logger.LogWarning(ex, "Smart suggestions failed for ticket {TicketId}", ticketId);
@@ -89,11 +92,18 @@ public class TicketAssistant(
     {
         await w.EnsureInScopeAsync(ticketId, ct);
         // Tickets from before the feature (or whose analysis failed) are analysed on first view.
-        if (!await HasSuggestionsAsync(ticketId, ct)) await AnalyzeAsync(ticketId, ct);
+        // Viewing never changes the ticket: the level is applied only when a new ticket is analysed.
+        if (!await HasSuggestionsAsync(ticketId, ct)) await AnalyzeAsync(ticketId, applyLevel: false, ct);
 
         var rows = await TicketSuggestions(ticketId).AsNoTracking()
             .OrderBy(s => s.SuggestionType).ThenByDescending(s => s.Confidence)
             .ToListAsync(ct);
+        // Suggestions come from all similar tickets; the viewer only gets those whose source ticket they may see
+        // (a solution or duplicate from another unit's ticket would leak its text and number).
+        var sources = rows.Select(r => r.SourceTicketId).OfType<Guid>().Distinct().ToList();
+        var visible = sources.Count == 0 ? [] : await scope.Tickets(db.Tickets.AsNoTracking())
+            .Where(t => sources.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
+        rows = rows.Where(r => r.SourceTicketId is not { } s || visible.Contains(s)).ToList();
         return await ToDtosAsync(rows, ct);
     }
 
@@ -110,13 +120,13 @@ public class TicketAssistant(
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> Analysing = new();
 
     /// <summary>The background worker and a technician opening the suggestions may meet: one analyses, the other waits.</summary>
-    private async Task AnalyzeAsync(Guid ticketId, CancellationToken ct)
+    private async Task AnalyzeAsync(Guid ticketId, bool applyLevel, CancellationToken ct)
     {
         var gate = Analysing.GetOrAdd(ticketId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            await AnalyzeOnceAsync(ticketId, ct);
+            await AnalyzeOnceAsync(ticketId, applyLevel, ct);
         }
         finally
         {
@@ -125,11 +135,18 @@ public class TicketAssistant(
         }
     }
 
-    private async Task AnalyzeOnceAsync(Guid ticketId, CancellationToken ct)
+    private async Task AnalyzeOnceAsync(Guid ticketId, bool applyLevel, CancellationToken ct)
     {
         var ticket = await db.Tickets.AsNoTracking().Include(t => t.Priority)
             .FirstOrDefaultAsync(t => t.Id == ticketId, ct);
-        if (ticket is null || await HasSuggestionsAsync(ticketId, ct)) return;
+        if (ticket is null) return;
+        if (await HasSuggestionsAsync(ticketId, ct))
+        {
+            // Already analysed: when someone opened the suggestions before the background analysis got to the ticket,
+            // the level was suggested but not applied (viewing never changes a ticket). The new-ticket path applies it now.
+            if (applyLevel) await ApplyPendingLevelAsync(ticketId, ct);
+            return;
+        }
 
         var text = EmbeddingStore.TicketText(ticket.Title, ticket.Description);
         var vector = await store.UpsertAsync(EmbeddingSource.Ticket, ticket.Id, text, ct);
@@ -146,19 +163,22 @@ public class TicketAssistant(
         var meta = await db.Tickets.AsNoTracking().Where(t => ids.Contains(t.Id))
             .Select(t => new Neighbour(t.Id, t.TicketNumber, t.CategoryId, t.PriorityId, t.ResolutionSummary, t.CreatedAt,
                 t.DuplicateOfId, t.Status.IsClosed,
-                db.TicketUpdates.Any(u => u.TicketId == t.Id && u.UpdateType == TicketUpdateType.PriorityChange)))
+                // classified by a person (the model's own level is not a vote: it would learn from itself)
+                db.TicketUpdates.Any(u => u.TicketId == t.Id && u.UpdateType == TicketUpdateType.PriorityChange && u.AuthorId != null)))
             .ToDictionaryAsync(n => n.Id, ct);
         var similar = neighbours.Where(n => meta.ContainsKey(n.Id)).Select(n => (Ticket: meta[n.Id], n.Score)).ToList();
 
         var suggestions = new List<AiSuggestion>();
         if (ticket.CategoryId is null && await SuggestCategoryAsync(ticket.Id, vector, similar, scale, ct) is { } category)
             suggestions.Add(category);
-        if (await SuggestPriorityAsync(ticket, text, similar, scale, ct) is { } priority)
+        // Articles first: the best matching one gives the problem's typical level.
+        var articleSuggestions = (await SuggestArticlesAsync(ticket.Id, text, ct)).ToList();
+        if (await SuggestPriorityAsync(ticket, text, articleSuggestions, similar, scale, ct) is { } priority)
             suggestions.Add(priority);
         if (SuggestDuplicate(ticket, similar, scale) is { } duplicate)
             suggestions.Add(duplicate);
         suggestions.AddRange(SuggestSolutions(ticket.Id, similar, scale));
-        suggestions.AddRange(await SuggestArticlesAsync(ticket.Id, text, ct));
+        suggestions.AddRange(articleSuggestions);
 
         // The requester asked the assistant first and still opened a ticket: those answers didn't deflect it.
         var since = w.Now.AddHours(-2);
@@ -172,7 +192,7 @@ public class TicketAssistant(
         }
 
         // "مستوى المشكلة يحدده نموذج الذكاء": the level is applied at once; the unit manager may change it afterwards.
-        var level = suggestions.FirstOrDefault(s => s.SuggestionType == AiSuggestionType.Priority);
+        var level = applyLevel ? suggestions.FirstOrDefault(s => s.SuggestionType == AiSuggestionType.Priority) : null;
         if (level is not null) level.Outcome = AiSuggestionOutcome.Accepted;
 
         db.AiSuggestions.AddRange(suggestions);
@@ -222,25 +242,70 @@ public class TicketAssistant(
             return Embedder.Embed(name, TextRole.Passage);
         })!;
 
-    /// <summary>The wording's urgency (P1/P2 cues) first; otherwise how similar classified tickets were prioritised.</summary>
-    private async Task<AiSuggestion?> SuggestPriorityAsync(Ticket ticket, string text,
+    /// <summary>Least similar tickets classified by a person, and the share of them agreeing, before their level is a vote.</summary>
+    private const int MinPriorityVotes = 3;
+    private const double MinPriorityAgreement = 0.6;
+
+    /// <summary>
+    /// The level (slide 9 definitions), from the strongest evidence available:
+    /// 1. the wording when it settles it (security risk or a whole unit → P1, a request → P4, a workaround → P3,
+    ///    an employee stopped → P2; never below a problem typically P1);
+    /// 2. the problem's typical level ("المستوى المعتاد"): the article or common issue the ticket was opened from, else the
+    ///    knowledge-base article it matches (reranked);
+    /// 3. how people classified clearly similar tickets (only with enough agreeing votes: one past mistake isn't repeated).
+    /// Otherwise nothing: the ticket keeps its default level.
+    /// </summary>
+    private async Task<AiSuggestion?> SuggestPriorityAsync(Ticket ticket, string text, IReadOnlyList<AiSuggestion> articles,
         List<(Neighbour Ticket, double Score)> similar, SimilarityScale scale, CancellationToken ct)
     {
         var priorities = await db.Priorities.AsNoTracking().ToListAsync(ct);
-        if (UrgencyRules.Detect(text) is { } cue && priorities.FirstOrDefault(p => p.Code == cue.PriorityCode) is { } urgent
-            && urgent.Level < ticket.Priority.Level)
-        {
-            return New(ticket.Id, AiSuggestionType.Priority, urgent.Id.ToString(), $"{cue.Reason} («{cue.MatchedPhrase}»)", 0.8);
-        }
+        var typical = await TypicalLevelAsync(ticket, articles, ct);
+        var typicalPriority = typical is null ? null : priorities.FirstOrDefault(p => p.Id == typical.PriorityId);
 
-        var votes = similar.Where(s => s.Ticket.Classified)
-            .GroupBy(s => s.Ticket.PriorityId)
+        AiSuggestion? Suggest(Priority p, string reason, double confidence, Guid? sourceTicketId = null, Guid? sourceArticleId = null) =>
+            p.Id == ticket.PriorityId ? null
+            : New(ticket.Id, AiSuggestionType.Priority, p.Id.ToString(), reason, confidence, sourceTicketId, sourceArticleId);
+
+        if (UrgencyRules.Detect(text, typicalPriority?.Code) is { } cue && priorities.FirstOrDefault(p => p.Code == cue.PriorityCode) is { } byWords)
+            return Suggest(byWords, $"{cue.Reason} («{cue.MatchedPhrase}»)", 0.85);
+
+        if (typical is not null && typicalPriority is not null)
+            return Suggest(typicalPriority, typical.Reason, typical.Confidence, sourceArticleId: typical.ArticleId);
+
+        var classified = similar.Where(s => s.Ticket.Classified).ToList();
+        if (classified.Count < MinPriorityVotes) return null;
+        var votes = classified.GroupBy(s => s.Ticket.PriorityId)
             .Select(g => (PriorityId: g.Key, Weight: g.Sum(x => scale.Confidence(x.Score)), Best: g.Max(x => x.Score), Source: g.MaxBy(x => x.Score).Ticket.Id))
             .OrderByDescending(v => v.Weight).ToList();
-        if (votes.Count == 0 || votes[0].PriorityId == ticket.PriorityId) return null;
         var total = votes.Sum(v => v.Weight);
-        return New(ticket.Id, AiSuggestionType.Priority, votes[0].PriorityId.ToString(), "صُنّفت بلاغات مشابهة بهذه الأولوية",
-            total == 0 ? 0 : votes[0].Weight / total * scale.Confidence(votes[0].Best), sourceTicketId: votes[0].Source);
+        if (total == 0 || votes[0].Weight / total < MinPriorityAgreement) return null;
+        return priorities.FirstOrDefault(p => p.Id == votes[0].PriorityId) is { } voted
+            ? Suggest(voted, "صنّف الموظفون بلاغات مشابهة بهذه الأولوية", votes[0].Weight / total * scale.Confidence(votes[0].Best),
+                sourceTicketId: votes[0].Source)
+            : null;
+    }
+
+    private sealed record TypicalLevel(Guid PriorityId, string Reason, double Confidence, Guid? ArticleId);
+
+    /// <summary>"المستوى المعتاد" of the ticket's problem: what it was opened from, else the best matching article.</summary>
+    private async Task<TypicalLevel?> TypicalLevelAsync(Ticket ticket, IReadOnlyList<AiSuggestion> articles, CancellationToken ct)
+    {
+        if (ticket.KbArticleId is { } linked && await db.KbArticles.AsNoTracking().Where(a => a.Id == linked && a.PriorityId != null)
+                .Select(a => new { PriorityId = a.PriorityId!.Value, a.Title }).FirstOrDefaultAsync(ct) is { } fromArticle)
+            return new(fromArticle.PriorityId, $"المستوى المعتاد لمشكلة «{fromArticle.Title}» التي فُتح منها البلاغ", 0.8, linked);
+
+        if (ticket.CommonIssueId is { } issueId && await db.CommonIssues.AsNoTracking().Where(i => i.Id == issueId && i.PriorityId != null)
+                .Select(i => new { PriorityId = i.PriorityId!.Value, i.Title }).FirstOrDefaultAsync(ct) is { } fromIssue)
+            return new(fromIssue.PriorityId, $"المستوى المعتاد للمشكلة الشائعة «{fromIssue.Title}»", 0.8, null);
+
+        var best = articles.Where(a => a.SourceArticleId is not null).OrderByDescending(a => a.Confidence).FirstOrDefault();
+        if (best is null) return null;
+        var matched = await db.KbArticles.AsNoTracking().Where(a => a.Id == best.SourceArticleId && a.PriorityId != null)
+            .Select(a => new { PriorityId = a.PriorityId!.Value, a.Title }).FirstOrDefaultAsync(ct);
+        return matched is null
+            ? null
+            : new(matched.PriorityId, $"المستوى المعتاد لمشكلة «{matched.Title}» المطابقة للوصف", (double)(best.Confidence ?? 0.5m) * 0.9,
+                best.SourceArticleId);
     }
 
     /// <summary>"يربط البلاغات المكررة ببلاغ واحد": a very similar ticket still open and recent.</summary>
@@ -270,23 +335,18 @@ public class TicketAssistant(
     /// <summary>Articles are matched like a requester's question (Iraqi wording mapped, question→article level).</summary>
     private async Task<IEnumerable<AiSuggestion>> SuggestArticlesAsync(Guid ticketId, string text, CancellationToken ct)
     {
-        var scale = Scale;
-        var threshold = Embedder.IsSemantic ? options.Value.AnswerThreshold ?? Embedder.Scale.Answer : Embedder.Scale.Answer;
-        var vector = store.EmbedQuestion(text);
-        var top = (await store.LoadAsync(EmbeddingSource.KbArticle, ct))
-            .Select(kv => (Id: kv.Key, Score: VectorMath.Cosine(vector, kv.Value)))
-            .Where(x => x.Score >= threshold)
-            .OrderByDescending(x => x.Score).Take(MaxArticles).ToList();
-        var ids = top.Select(t => t.Id).ToList();
+        // Background analysis: nobody waits, so the articles are reranked (precise).
+        var top = await articles.RankArticlesAsync(text, MaxArticles, ct, precise: true);
+        var ids = top.Select(t => t.ArticleId).ToList();
         var titles = await db.KbArticles.AsNoTracking().Where(a => ids.Contains(a.Id) && a.Status == KbArticleStatus.Published)
             .ToDictionaryAsync(a => a.Id, a => a.Title, ct);
-        return top.Where(t => titles.ContainsKey(t.Id))
-            .Select(t => New(ticketId, AiSuggestionType.Solution, titles[t.Id], "مقالة معرفة معتمدة تعالج مشكلة مشابهة",
-                scale.Confidence(t.Score), sourceArticleId: t.Id));
+        return top.Where(t => titles.ContainsKey(t.ArticleId))
+            .Select(t => New(ticketId, AiSuggestionType.Solution, titles[t.ArticleId], "مقالة معرفة معتمدة تعالج مشكلة مشابهة",
+                t.Score, sourceArticleId: t.ArticleId, model: articles.ModelName));
     }
 
     private AiSuggestion New(Guid ticketId, AiSuggestionType type, string value, string reason, double confidence,
-        Guid? sourceTicketId = null, Guid? sourceArticleId = null) => new()
+        Guid? sourceTicketId = null, Guid? sourceArticleId = null, string? model = null) => new()
     {
         TicketId = ticketId,
         SuggestionType = type,
@@ -294,7 +354,7 @@ public class TicketAssistant(
         SourceTicketId = sourceTicketId,
         SourceArticleId = sourceArticleId,
         Confidence = Math.Round((decimal)Math.Clamp(confidence, 0, 1), 4),
-        ModelName = Embedder.Model,
+        ModelName = model ?? Embedder.Model,
         Outcome = AiSuggestionOutcome.Pending,
         CreatedAt = w.Now,
     };
@@ -319,7 +379,8 @@ public class TicketAssistant(
             switch (suggestion.SuggestionType)
             {
                 case AiSuggestionType.Category:
-                    await commands.ClassifyAsync(ticketId, new ClassifyTicketRequest(ticket.PriorityId, Guid.Parse(value), note), ct);
+                    // The level stays as it is (a technician may not change it; null keeps the current one).
+                    await commands.ClassifyAsync(ticketId, new ClassifyTicketRequest(null, Guid.Parse(value), note), ct);
                     break;
                 case AiSuggestionType.Priority:
                     await commands.ClassifyAsync(ticketId, new ClassifyTicketRequest(Guid.Parse(value), ticket.CategoryId, note), ct);
@@ -328,9 +389,17 @@ public class TicketAssistant(
                     await commands.MarkDuplicateAsync(ticketId, new MarkDuplicateRequest(original, note), ct);
                     break;
                 // A solution is used by the technician in the resolution they write; accepting records that it helped.
+                // An article's solution also links the ticket to that problem (one more occurrence on the board).
+                case AiSuggestionType.Solution when suggestion.SourceArticleId is { } articleId:
+                    await db.Tickets.Where(t => t.Id == ticketId && t.KbArticleId == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(t => t.KbArticleId, articleId), ct);
+                    await kbStats.RefreshAsync([articleId], ct);
+                    break;
             }
         }
 
+        // The command may have rerun after a conflict (clearing the tracked entities): work on a tracked copy.
+        suggestion = await db.AiSuggestions.FirstAsync(s => s.Id == suggestionId, ct);
         suggestion.Outcome = accept ? AiSuggestionOutcome.Accepted : AiSuggestionOutcome.Rejected;
         suggestion.DecidedById = me.RequireUserId();
         await db.SaveChangesAsync(ct);
@@ -346,6 +415,17 @@ public class TicketAssistant(
 
     private Task<bool> HasSuggestionsAsync(Guid ticketId, CancellationToken ct) =>
         db.AiSuggestions.AnyAsync(s => s.TicketId == ticketId && s.SuggestionType != AiSuggestionType.KnowledgeAnswer, ct);
+
+    private async Task ApplyPendingLevelAsync(Guid ticketId, CancellationToken ct)
+    {
+        var level = await TicketSuggestions(ticketId)
+            .FirstOrDefaultAsync(s => s.SuggestionType == AiSuggestionType.Priority && s.Outcome == AiSuggestionOutcome.Pending, ct);
+        if (level is null) return;
+        level.Outcome = AiSuggestionOutcome.Accepted;
+        await db.SaveChangesAsync(ct);
+        var payload = Payload(level);
+        await commands.ApplyAiPriorityAsync(ticketId, Guid.Parse(payload.Value), payload.Reason ?? "تقدير النموذج", ct);
+    }
 
     private static SuggestionPayload Payload(AiSuggestion s)
     {

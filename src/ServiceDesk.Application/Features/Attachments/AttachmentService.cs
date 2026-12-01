@@ -61,6 +61,9 @@ public class AttachmentService(
         if (visibleToRequester)
             notifier.Notify(ticket.RequesterId, NotificationType.TicketUpdated,
                 $"مرفق جديد على بلاغك #{ticket.TicketNumber}: {dto.FileName} {NotificationText.Quote(note)}", ticket.Id);
+        w.NotifyWorkers(ticket, $"أرفق {await w.UserNameAsync(me.RequireUserId(), ct)} ملفاً"
+                                + (visibleToRequester ? " (ظاهر للمستفيد)" : " داخلياً")
+                                + $" على التذكرة #{ticket.TicketNumber}: {dto.FileName}");
         await db.SaveChangesAsync(ct);
         return dto;
     }
@@ -72,8 +75,8 @@ public class AttachmentService(
             .FirstOrDefaultAsync(t => t.Id == ticketId && t.RequesterId == userId, ct)
             ?? throw new NotFoundException("التذكرة", ticketId);
         var dto = await SaveAsync(ticket, file, note, visibleToRequester: true, ct);
-        notifier.Notify(new[] { ticket.OwnerId, ticket.AssigneeId }.OfType<Guid>(), NotificationType.TicketUpdated,
-            $"أرفق المستفيد ملفاً على التذكرة #{ticket.TicketNumber}: {dto.FileName} {NotificationText.Quote(note)}", ticket.Id);
+        await w.NotifyWorkersOrTeamAsync(ticket,
+            $"أرفق المستفيد ملفاً على التذكرة #{ticket.TicketNumber}: {dto.FileName} {NotificationText.Quote(note)}", ct);
         await db.SaveChangesAsync(ct);
         return dto;
     }

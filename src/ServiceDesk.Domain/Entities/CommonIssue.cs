@@ -23,6 +23,10 @@ public class CommonIssue : Entity, IHasTimestamps
     public Guid? CategoryId { get; set; }
     public Category? Category { get; set; }
 
+    /// <summary>"المستوى المعتاد" of a ticket opened with this issue (its wording can still raise or lower it).</summary>
+    public Guid? PriorityId { get; set; }
+    public Priority? Priority { get; set; }
+
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
 

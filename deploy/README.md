@@ -51,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File deploy\publish.ps1
 | `D:\ServiceDesk\attachments` | App Pool: قراءة/كتابة/حذف |
 | `D:\ServiceDesk\logs` | App Pool: قراءة/كتابة |
 | `D:\ServiceDesk\models\multilingual-e5-small` | App Pool: قراءة فقط — نموذج الميزات الذكية المحلي (انظر القسم 3-أ) |
+| `D:\ServiceDesk\models\reranker-bge-m3` | App Pool: قراءة فقط — نموذج إعادة الترتيب (انظر القسم 3-أ) |
 | `D:\ServiceDesk\backups` | **حساب خدمة SQL Server**: كتابة · App Pool: قراءة/حذف (لحذف النسخ القديمة) |
 
 > المرفقات خارج مجلد الموقع عمداً: لا تُفتح إلا عبر الـ API بعد التحقق من الصلاحية.
@@ -59,7 +60,10 @@ powershell -ExecutionPolicy Bypass -File deploy\publish.ps1
 نزّله مرة واحدة (≈ 123 ميغابايت، رخصة MIT، يتحقق السكربت من بصمة SHA-256 لكل ملف):
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\download-ai-model.ps1 -Destination D:\ServiceDesk\models\multilingual-e5-small
+powershell -ExecutionPolicy Bypass -File tools\download-reranker.ps1 -Model large -Root D:\ServiceDesk\models
 ```
+النموذج الثاني (`reranker-bge-m3`، ≈ 571 ميغابايت، رخصة Apache-2.0) يعيد ترتيب المقالات الأقرب لدقة أعلى، ومساره في `Ai:RerankerPath`.
+النماذج غير موجودة في GitHub (حجمها أكبر من المسموح)، لذا يجب تنزيلها بهذين الأمرين على كل جهاز جديد.
 إن لم يكن النموذج موجوداً يعمل النظام بالطريقة الإحصائية البديلة ويسجّل تحذيراً في السجل. بعد التثبيت تحسب المهمة الخلفية `ai-index` (كل 5 دقائق) متجهات التذاكر والمقالات القديمة تدريجياً.
 
 ## 4) IIS

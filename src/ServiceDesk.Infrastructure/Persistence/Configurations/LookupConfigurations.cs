@@ -34,7 +34,7 @@ public class PriorityConfiguration : IEntityTypeConfiguration<Priority>
         b.ToTable(t =>
         {
             t.HasCheckConstraint("ck_priorities_first_response", "[first_response_minutes] > 0");
-            t.HasCheckConstraint("ck_priorities_resolution", "[resolution_minutes] > [first_response_minutes]");
+            t.HasCheckConstraint("ck_priorities_resolution", "[resolution_minutes] >= [first_response_minutes]");
         });
     }
 }
@@ -54,6 +54,7 @@ public class CommonIssueConfiguration : IEntityTypeConfiguration<CommonIssue>
 {
     public void Configure(EntityTypeBuilder<CommonIssue> b)
     {
+        b.HasOne(x => x.Priority).WithMany().HasForeignKey(x => x.PriorityId);
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property(x => x.Solution).HasMaxLength(2000).IsRequired();
         b.Property(x => x.Verification).HasMaxLength(1000);
@@ -74,6 +75,53 @@ public class PickupViolationConfiguration : IEntityTypeConfiguration<PickupViola
         b.HasIndex(x => new { x.Status, x.DueAt });
         b.HasIndex(x => new { x.UserId, x.Status });
         b.HasIndex(x => new { x.TicketId, x.UserId }).IsUnique();
+    }
+}
+
+public class ActivityLogConfiguration : IEntityTypeConfiguration<ActivityLog>
+{
+    public void Configure(EntityTypeBuilder<ActivityLog> b)
+    {
+        b.Property(x => x.Id).UseIdentityColumn();
+        b.Property(x => x.UserName).HasMaxLength(256);
+        b.Property(x => x.FullName).HasMaxLength(200);
+        b.Property(x => x.Role).HasMaxLength(100);
+        b.Property(x => x.IpAddress).HasMaxLength(64);
+        b.Property(x => x.UserAgent).HasMaxLength(300);
+        b.Property(x => x.Method).HasMaxLength(10).IsRequired();
+        b.Property(x => x.Path).HasMaxLength(400).IsRequired();
+        b.Property(x => x.Query).HasMaxLength(1000);
+        b.Property(x => x.Action).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Category).HasMaxLength(50).IsRequired();
+        b.Property(x => x.Description).HasMaxLength(300).IsRequired();
+        b.Property(x => x.EntityType).HasMaxLength(50);
+        b.Property(x => x.EntityId).HasMaxLength(64);
+        b.Property(x => x.ErrorCode).HasMaxLength(100);
+        b.Property(x => x.ErrorMessage).HasMaxLength(500);
+        b.Property(x => x.RequestBody).HasMaxLength(4000);
+        b.Property(x => x.TraceId).HasMaxLength(64);
+        // No foreign key to users: the log outlives accounts and is written in bulk by a background writer.
+        b.HasIndex(x => x.OccurredAt);
+        b.HasIndex(x => new { x.UserId, x.OccurredAt });
+        b.HasIndex(x => new { x.EntityType, x.EntityId });
+        b.HasIndex(x => new { x.Category, x.OccurredAt });
+    }
+}
+
+public class SlaExtensionConfiguration : IEntityTypeConfiguration<SlaExtension>
+{
+    public void Configure(EntityTypeBuilder<SlaExtension> b)
+    {
+        b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
+        b.Property(x => x.ShiftName).HasMaxLength(100);
+        b.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
+        b.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId);
+        // Once per ticket: the database refuses a second extension even from two simultaneous requests.
+        b.HasIndex(x => x.TicketId).IsUnique();
+        b.HasIndex(x => x.CreatedAt);
+        b.HasIndex(x => new { x.UserId, x.CreatedAt });
+        b.ToTable(t => t.HasCheckConstraint("ck_sla_extensions_minutes", "[minutes] BETWEEN 1 AND 240"));
     }
 }
 

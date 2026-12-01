@@ -22,6 +22,7 @@ public sealed class AiWarmup(IServiceScopeFactory scopes, ILogger<AiWarmup> logg
             using var scope = scopes.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<EmbeddingStore>();
             store.Embedder.Embed("الطابعة لا تطبع", TextRole.Query);
+            scope.ServiceProvider.GetRequiredService<ITextReranker>().Score("الطابعة لا تطبع", ["الطابعة لا تطبع والمستندات عالقة"]);
             var articles = (await store.LoadAsync(EmbeddingSource.KbArticle, stoppingToken)).Count;
             var tickets = (await store.LoadAsync(EmbeddingSource.Ticket, stoppingToken)).Count;
             // One real suggestion: compiles its queries and fills the in-memory copy of the published articles.

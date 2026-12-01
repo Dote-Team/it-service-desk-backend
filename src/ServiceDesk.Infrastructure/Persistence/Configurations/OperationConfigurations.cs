@@ -10,6 +10,9 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
     {
         b.Property(x => x.Message).HasMaxLength(500).IsRequired();
         b.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt });
+        // The inbox: newest first for one user, read or not.
+        b.HasIndex(x => new { x.UserId, x.CreatedAt }, "ix_notifications_user_created").IsDescending(false, true)
+            .IncludeProperties(x => new { x.IsRead, x.Type, x.TicketId });
         b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
         b.HasOne(x => x.Ticket).WithMany().HasForeignKey(x => x.TicketId);
     }
@@ -25,7 +28,11 @@ public class KbArticleConfiguration : IEntityTypeConfiguration<KbArticle>
         b.Property(x => x.SearchText).HasColumnType("nvarchar(max)").IsRequired();
         b.HasIndex(x => new { x.Status, x.CategoryId });
         b.HasIndex(x => new { x.Status, x.HelpfulCount });
-        b.HasIndex(x => x.SourceTicketId);
+        // Explicitly not unique: Ticket.KbArticle and KbArticle.SourceTicket would otherwise be paired as a one-to-one.
+        b.HasIndex(x => x.SourceTicketId).IsUnique(false);
+        b.HasIndex(x => x.CommonIssueId);
+        b.HasOne(x => x.CommonIssue).WithMany().HasForeignKey(x => x.CommonIssueId);
+        b.HasOne(x => x.Priority).WithMany().HasForeignKey(x => x.PriorityId);
         b.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
         b.HasOne(x => x.SourceTicket).WithMany().HasForeignKey(x => x.SourceTicketId);
         b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId);
@@ -39,6 +46,40 @@ public class KbArticleVoteConfiguration : IEntityTypeConfiguration<KbArticleVote
     {
         b.HasIndex(x => new { x.ArticleId, x.UserId }).IsUnique();
         b.HasOne(x => x.Article).WithMany(a => a.Votes).HasForeignKey(x => x.ArticleId);
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
+    }
+}
+
+public class KbSolutionConfiguration : IEntityTypeConfiguration<KbSolution>
+{
+    public void Configure(EntityTypeBuilder<KbSolution> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(8000).IsRequired();
+        b.HasIndex(x => x.ArticleId);
+        b.HasOne(x => x.Article).WithMany(a => a.Solutions).HasForeignKey(x => x.ArticleId);
+        b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId);
+    }
+}
+
+public class KbSolutionVoteConfiguration : IEntityTypeConfiguration<KbSolutionVote>
+{
+    public void Configure(EntityTypeBuilder<KbSolutionVote> b)
+    {
+        b.HasIndex(x => new { x.SolutionId, x.UserId }).IsUnique();
+        b.HasOne(x => x.Solution).WithMany(s => s.Votes).HasForeignKey(x => x.SolutionId);
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
+    }
+}
+
+public class KbCommentConfiguration : IEntityTypeConfiguration<KbComment>
+{
+    public void Configure(EntityTypeBuilder<KbComment> b)
+    {
+        b.Property(x => x.Body).HasMaxLength(1000).IsRequired();
+        b.HasIndex(x => new { x.ArticleId, x.CreatedAt });
+        b.HasIndex(x => new { x.UserId, x.CreatedAt });
+        b.HasOne(x => x.Article).WithMany(a => a.Comments).HasForeignKey(x => x.ArticleId);
+        b.HasOne(x => x.Solution).WithMany().HasForeignKey(x => x.SolutionId);
         b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
     }
 }

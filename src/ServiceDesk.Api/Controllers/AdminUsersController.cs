@@ -52,7 +52,8 @@ public class RequestersController(IUserAdminService users) : ControllerBase
 {
     /// <summary>قائمة المستفيدين</summary>
     /// <remarks>لاختيار المستفيد في شاشة فتح تذكرة عن متصل: نفس قائمة المستخدمين لكن تشمل المستفيدين فقط (الداخلي والخارجي)، مع نفس البحث والتصفية وتقسيم الصفحات. لعرض المفعّلين فقط أرسل status=Active.<br/>الصلاحية: Tickets.CreateOnBehalf أو Tickets.View.</remarks>
-    [HasPermission(P.Tickets.CreateOnBehalf, P.Tickets.View)]
+    // Admin-shaped rows (email, last login, lockout): for user managers. The support team uses /api/directory/requesters.
+    [HasPermission(P.Users.View)]
     [HttpGet]
     public Task<PagedResult<UserListItem>> Get([FromQuery] UserQuery query, CancellationToken ct) =>
         users.GetRequestersAsync(query, ct);

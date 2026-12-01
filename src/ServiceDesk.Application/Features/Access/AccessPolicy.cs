@@ -27,7 +27,8 @@ public static class AccessPolicy
             throw new ForbiddenException("لا يمكنك تعديل دورك أو حالتك أو صلاحياتك بنفسك.", "self_change");
         if (!canSeeTarget)
             throw new NotFoundException("المستخدم", target.Id);
-        if (target.IsProtected)
+        // The protected system admin answers to the general manager only.
+        if (target.IsProtected && !actor.IsGeneralManager)
             throw new ForbiddenException("حساب مدير النظام الأساسي محمي.", "protected_account");
         if (actor.IsSuperAdmin) return;
         if (targetRank >= actor.Rank)
@@ -57,6 +58,8 @@ public static class AccessPolicy
 
     public static void EnsureCanManageRole(AccessProfile actor, AppRole role)
     {
+        if (role.Name == SystemRoles.GeneralManager)
+            throw new NotFoundException("الدور", role.Id);
         if (role.Name == SystemRoles.SuperAdmin)
             throw new ForbiddenException("صلاحيات مدير النظام ثابتة ولا تُعدّل.", "super_admin_fixed");
         if (!actor.IsSuperAdmin && role.Rank >= actor.Rank)

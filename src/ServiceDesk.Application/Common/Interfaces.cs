@@ -20,6 +20,8 @@ public interface IAppDbContext
     DbSet<Category> Categories { get; }
     DbSet<CommonIssue> CommonIssues { get; }
     DbSet<PickupViolation> PickupViolations { get; }
+    DbSet<SlaExtension> SlaExtensions { get; }
+    DbSet<ActivityLog> ActivityLogs { get; }
     DbSet<TicketStatus> TicketStatuses { get; }
     DbSet<EscalationReason> EscalationReasons { get; }
     DbSet<SystemSetting> SystemSettings { get; }
@@ -36,6 +38,9 @@ public interface IAppDbContext
     DbSet<Notification> Notifications { get; }
     DbSet<KbArticle> KbArticles { get; }
     DbSet<KbArticleVote> KbArticleVotes { get; }
+    DbSet<KbSolution> KbSolutions { get; }
+    DbSet<KbSolutionVote> KbSolutionVotes { get; }
+    DbSet<KbComment> KbComments { get; }
     DbSet<AiSuggestion> AiSuggestions { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<ShiftAssignment> ShiftAssignments { get; }
@@ -45,6 +50,12 @@ public interface IAppDbContext
     DbSet<TextEmbedding> TextEmbeddings { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
+
+    /// <summary>Drops every tracked change (used to rerun a command after a concurrency conflict).</summary>
+    void DiscardChanges();
+
+    /// <summary>Runs several saves (e.g. Identity's own saves plus ours) as one transaction; joins an open one.</summary>
+    Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct);
 }
 
 public interface ICurrentUser
