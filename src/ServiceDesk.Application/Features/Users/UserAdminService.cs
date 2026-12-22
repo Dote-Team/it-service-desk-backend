@@ -13,7 +13,7 @@ namespace ServiceDesk.Application.Features.Users;
 public interface IUserAdminService
 {
     Task<IReadOnlyList<RegistrationItem>> GetRegistrationsAsync(UserStatus? status, CancellationToken ct);
-    Task ApproveRegistrationAsync(Guid userId, CancellationToken ct);
+    Task ApproveRegistrationAsync(Guid userId, ApproveRegistrationRequest? request, CancellationToken ct);
     Task RejectRegistrationAsync(Guid userId, RejectRegistrationRequest request, CancellationToken ct);
 
     Task<PagedResult<UserListItem>> GetUsersAsync(UserQuery query, CancellationToken ct);
@@ -49,8 +49,8 @@ public class UserAdminService(
 {
     public async Task<IReadOnlyList<RegistrationItem>> GetRegistrationsAsync(UserStatus? status, CancellationToken ct)
     {
-        // Self-registered beneficiaries: they belong to an organization.
-        var query = db.Users.AsNoTracking().Where(u => u.OrganizationId != null);
+        // Self-registered beneficiaries: they belong to an organization, or typed one that awaits approval.
+        var query = db.Users.AsNoTracking().Where(u => u.OrganizationId != null || u.RequestedOrganization != null);
         if (status is not null) query = query.Where(u => u.Status == status);
         var mask = await hidden.MaskAsync(ct);
 
@@ -62,13 +62,22 @@ public class UserAdminService(
                 u.Organization != null ? u.Organization.Name : null,
                 u.Status, u.CreatedAt, u.ApprovedAt,
                 u.ApprovedBy != null ? (u.ApprovedById == mask ? HiddenAccounts.Label : u.ApprovedBy.FullName) : null,
-                u.RejectionReason))
+                u.RejectionReason, u.OrganizationId, u.RequestedOrganization))
             .ToListAsync(ct);
     }
 
-    public async Task ApproveRegistrationAsync(Guid userId, CancellationToken ct)
+    public async Task ApproveRegistrationAsync(Guid userId, ApproveRegistrationRequest? request, CancellationToken ct)
     {
         var user = await GetPendingExternalAsync(userId, ct);
+        if (request?.OrganizationId is { } organizationId)
+        {
+            if (!await db.Organizations.AnyAsync(o => o.Id == organizationId && o.IsActive, ct))
+                throw RequestValidationException.For("organizationId", "الجهة غير موجودة أو موقوفة.");
+            user.OrganizationId = organizationId;
+        }
+        if (user.OrganizationId is null)
+            throw RequestValidationException.For("organizationId", "حدّد جهة المستفيد قبل الاعتماد.");
+        user.RequestedOrganization = null;
         user.Status = UserStatus.Active;
         user.ApprovedById = currentUser.RequireUserId();
         user.ApprovedAt = Now;
@@ -444,7 +453,8 @@ public class UserAdminService(
 
     private async Task<AppUser> GetPendingExternalAsync(Guid userId, CancellationToken ct)
     {
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.OrganizationId != null, ct)
+        var user = await db.Users.FirstOrDefaultAsync(
+                       u => u.Id == userId && (u.OrganizationId != null || u.RequestedOrganization != null), ct)
                    ?? throw new NotFoundException("طلب التسجيل", userId);
         if (user.Status != UserStatus.Pending)
             throw new ConflictException("تمت معالجة هذا الطلب مسبقاً.", "already_processed");

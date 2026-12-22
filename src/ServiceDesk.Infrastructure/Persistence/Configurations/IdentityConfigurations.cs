@@ -16,6 +16,7 @@ public class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.Property(u => u.PhoneNumber).HasMaxLength(30);
         b.Property(u => u.Location).HasMaxLength(200);
         b.Property(u => u.RejectionReason).HasMaxLength(500);
+        b.Property(u => u.RequestedOrganization).HasMaxLength(150);
         b.Property(u => u.PasswordHash).HasMaxLength(500);
 
         b.HasIndex(u => u.NormalizedUserName).HasDatabaseName("UserNameIndex")

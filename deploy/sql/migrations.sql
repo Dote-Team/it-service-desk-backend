@@ -2998,6 +2998,23 @@ BEGIN
     VALUES (N'20261130105402_TypicalPriority', N'10.0.13');
 END;
 
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261222090000_RequestedOrganization'
+)
+BEGIN
+    ALTER TABLE [users] ADD [requested_organization] nvarchar(150) NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261222090000_RequestedOrganization'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261222090000_RequestedOrganization', N'10.0.13');
+END;
+
 COMMIT;
 GO
 

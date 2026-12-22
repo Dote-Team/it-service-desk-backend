@@ -21,14 +21,14 @@ Content-Type: application/json
 GET {{host}}/api/priorities
 Authorization: Bearer {{login.response.body.$.accessToken}}
 
-### Organizations (public, for the registration form)
+### Organizations (public)
 GET {{host}}/api/organizations
 
 ### Register external requester
 POST {{host}}/api/auth/register
 Content-Type: application/json
 
-{ "fullName": "مستفيد تجريبي", "userName": "ext.user", "email": "ext@example.com", "phoneNumber": "0770000000", "organizationId": 1, "password": "Passw0rd!" }
+{ "fullName": "مستفيد تجريبي", "userName": "ext.user", "email": "ext@example.com", "phoneNumber": "0770000000", "organizationName": "وزارة الصحة", "password": "Passw0rd!" }
 
 ### Pending registrations (manager)
 GET {{host}}/api/admin/registrations?status=Pending

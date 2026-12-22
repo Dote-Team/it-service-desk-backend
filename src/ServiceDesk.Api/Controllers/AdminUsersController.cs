@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using P = ServiceDesk.Domain.Constants.Permissions;
 using ServiceDesk.Api.Infrastructure;
 using ServiceDesk.Application.Common;
@@ -25,12 +26,13 @@ public class RegistrationsController(IUserAdminService users) : ControllerBase
         users.GetRegistrationsAsync(status, ct);
 
     /// <summary>اعتماد طلب تسجيل</summary>
-    /// <remarks>يفعّل حساب المستفيد الخارجي فيقدر يسجّل دخول ويفتح بلاغات.<br/>الصلاحية: Registrations.Approve.</remarks>
+    /// <remarks>يفعّل حساب المستفيد الخارجي فيقدر يسجّل دخول ويفتح بلاغات. أرسل organizationId لتحديد جهته؛ وهو إلزامي إذا كتب المتقدم اسم الجهة بيده.<br/>الصلاحية: Registrations.Approve.</remarks>
     [HasPermission(P.Registrations.Approve)]
     [HttpPost("{id:guid}/approve")]
-    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Approve(
+        Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApproveRegistrationRequest? request, CancellationToken ct)
     {
-        await users.ApproveRegistrationAsync(id, ct);
+        await users.ApproveRegistrationAsync(id, request, ct);
         return NoContent();
     }
 

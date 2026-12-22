@@ -8,12 +8,15 @@ public record LoginRequest(string Login, string Password);
 
 public record RefreshRequest(string RefreshToken);
 
+/// <param name="OrganizationName">The applicant's organization as they type it; the approver matches it to a real one.</param>
+/// <param name="OrganizationId">Older clients that still pick from the list send this instead of the name.</param>
 public record RegisterExternalRequest(
     string FullName,
     string UserName,
     string Email,
     string PhoneNumber,
-    Guid OrganizationId,
+    string? OrganizationName,
+    Guid? OrganizationId,
     string Password);
 
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
@@ -82,7 +85,8 @@ public class RegisterExternalRequestValidator : AbstractValidator<RegisterExtern
             .Matches("^[a-zA-Z0-9._-]+$").WithMessage("اسم المستخدم يقبل الأحرف الإنجليزية والأرقام و . _ - فقط.");
         RuleFor(x => x.Email).NotEmpty().EmailAddress().WithMessage("البريد الإلكتروني غير صحيح.").MaximumLength(256);
         RuleFor(x => x.PhoneNumber).NotEmpty().WithMessage("رقم التواصل مطلوب.").MaximumLength(30);
-        RuleFor(x => x.OrganizationId).NotEmpty().WithMessage("اختر الجهة.");
+        RuleFor(x => x.OrganizationName).NotEmpty().When(x => x.OrganizationId is null).WithMessage("اكتب اسم الجهة.");
+        RuleFor(x => x.OrganizationName).MaximumLength(150);
         RuleFor(x => x.Password).NotEmpty().MaximumLength(128);
     }
 }

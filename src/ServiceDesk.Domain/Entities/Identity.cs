@@ -17,6 +17,10 @@ public class AppUser : IdentityUser<Guid>
     public Guid? OrganizationId { get; set; }
     public Organization? Organization { get; set; }
 
+    /// <summary>The organization as the applicant typed it when signing up; whoever approves the request picks the real
+    /// one, which clears this.</summary>
+    public string? RequestedOrganization { get; set; }
+
     /// <summary>Default location pre-filled on new tickets (e.g. "الطابق الثاني — قسم المالية").</summary>
     public string? Location { get; set; }
 

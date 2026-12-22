@@ -14,7 +14,13 @@ public record RegistrationItem(
     DateTime RequestedAt,
     DateTime? ApprovedAt,
     string? ApprovedByName,
-    string? RejectionReason);
+    string? RejectionReason,
+    Guid? OrganizationId = null,
+    /// <summary>The organization as the applicant typed it, until the request is approved.</summary>
+    string? RequestedOrganization = null);
+
+/// <param name="OrganizationId">The beneficiary's organization; required when the applicant only typed a name.</param>
+public record ApproveRegistrationRequest(Guid? OrganizationId);
 
 public record RejectRegistrationRequest(string? Reason);
 

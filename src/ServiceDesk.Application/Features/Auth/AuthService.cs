@@ -150,9 +150,13 @@ public class AuthService(
 
     public async Task<UserProfile> RegisterExternalAsync(RegisterExternalRequest request, CancellationToken ct)
     {
-        var orgExists = await db.Organizations.AnyAsync(o => o.Id == request.OrganizationId && o.IsActive, ct);
-        if (!orgExists)
-            throw RequestValidationException.For(nameof(request.OrganizationId), "الجهة غير موجودة.");
+        // The name is only what the applicant says: the approver sets the real organization.
+        var organization = request.OrganizationName?.Trim();
+        if (request.OrganizationId is { } organizationId)
+        {
+            organization = await db.Organizations.Where(o => o.Id == organizationId && o.IsActive).Select(o => o.Name).FirstOrDefaultAsync(ct)
+                ?? throw RequestValidationException.For(nameof(request.OrganizationId), "الجهة غير موجودة.");
+        }
 
         var user = new AppUser
         {
@@ -162,6 +166,7 @@ public class AuthService(
             FullName = request.FullName.Trim(),
             Status = UserStatus.Pending,
             OrganizationId = request.OrganizationId,
+            RequestedOrganization = request.OrganizationId is null ? organization : null,
             CreatedAt = Now,
         };
 
@@ -175,7 +180,6 @@ public class AuthService(
 
         // Whoever subscribes to registration alerts (center managers and the super admin by default) is told it is waiting.
         var approverIds = await db.IdsHoldingAsync(Permissions.Alerts.Registrations, ct, includeSuperAdmin: false);
-        var organization = await db.Organizations.Where(o => o.Id == request.OrganizationId).Select(o => o.Name).FirstAsync(ct);
         var message = NotificationText.Fit(
             $"طلب تسجيل مستفيد خارجي بانتظار الاعتماد: {user.FullName} ({user.UserName}) — الجهة: {organization}"
             + $" — الهاتف: {user.PhoneNumber} — البريد: {user.Email}");

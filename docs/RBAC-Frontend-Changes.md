@@ -125,3 +125,9 @@
 - **كل بلاغ جديد يصل وحدة التقني أولاً** (الإعداد `Tickets.IntakeUnitId`)، ومنها يوجّهه أعضاؤها إلى الكور أو الفني بـ `POST /api/tickets/{id}/assign` مع `unitId`.
 - **مستوى المشكلة (الأولوية) يحدده النموذج الذكي تلقائياً** بعد فتح البلاغ ويُسجَّل في سجل التذكرة. تغييره بـ `classify` يحتاج `Tickets.ChangePriority` «تغيير مستوى المشكلة» (لمسؤول الوحدة)، وإلا 403 `priority_requires_unit_manager`. تغيير التصنيف وحده متاح للفني.
 - **مخالفات الاستلام:** عند وصول بلاغ جديد يُسجَّل كل عضو في وردية التقني لا يمسك أي تذكرة مفتوحة (إذا كان في الوردية 3 أو أكثر، `Violations.MinShiftMembers`). إذا لم يستلم أحد البلاغ خلال 15 دقيقة (`Violations.PickupMinutes`) تُسجَّل مخالفة باسم كل منهم ويُبلَّغ مسؤول الوحدة. `GET /api/violations` و`GET /api/violations/summary` بالصلاحية `Violations.View`؛ مسؤول الوحدة يرى وحدته فقط.
+
+## 10. الجهة في التسجيل الذاتي (2026-12-22)
+
+- `POST /api/auth/register` يقبل `organizationName` (نص يكتبه المتقدم بيده، حتى 150 حرفاً) بدل اختيار الجهة. `organizationId` ما زال مقبولاً من التطبيقات القديمة، وأحدهما إلزامي.
+- `GET /api/admin/registrations` يرجع أيضاً `organizationId` و`requestedOrganization` (الاسم كما كُتب، إلى حين الاعتماد).
+- `POST /api/admin/registrations/{id}/approve` يقبل `{ "organizationId": "..." }`: جهة مفعّلة، وهي إلزامية إذا كتب المتقدم اسم الجهة بيده، وإلا 400 على الحقل `organizationId`.
